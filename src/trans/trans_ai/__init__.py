@@ -32,7 +32,7 @@ from .config import (
     extract_glossary
 )
 
-from .novel_translator import TransAi_All
+from .novel_translator import TransAi_All, TransAi_Multi
 from .json_translator import TransAi_From_Json
 from .change_translator import Change_file
 

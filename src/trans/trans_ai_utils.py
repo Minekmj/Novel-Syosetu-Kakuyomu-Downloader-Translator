@@ -45,7 +45,8 @@ def get_japanese_ratio(text):
     if not text:
         return 0.0
 
-    clean_text = re.sub(r'[^\w]|[\d_]', '', text)
+    no_tags = re.sub(r'<[^>]+>', '', text)
+    clean_text = re.sub(r'[^\w]|[\d_]', '', no_tags)
     if not clean_text:
         return 0.0
 
@@ -57,7 +58,8 @@ def get_korean_ratio(text):
     if not text:
         return 0.0
 
-    clean_text = re.sub(r'[^\w]|[\d_]', '', text)
+    no_tags = re.sub(r'<[^>]+>', '', text)
+    clean_text = re.sub(r'[^\w]|[\d_]', '', no_tags)
     if not clean_text:
         return 0.0
 
@@ -80,7 +82,8 @@ def get_japanese_info(text):
     if not text:
         return 0.0, 0
 
-    clean_text = re.sub(r"[^\w]|[\d_]", "", text)
+    no_tags = re.sub(r"<[^>]+>", "", text)
+    clean_text = re.sub(r"[^\w]|[\d_]", "", no_tags)
     if not clean_text:
         return 0.0, 0
 
@@ -272,6 +275,39 @@ def build_dynamic_glossary(chunk, dictionary, max_chars=GLOSSARY_MAX_CHARS):
 
     return '\n'.join(selected)
 
+
+def ruby_to_trans_format(text):
+    if not text or "<ruby" not in text:
+        return text
+    def _repl(m):
+        inner = m.group(1)
+        rt_match = re.search(r"<rt>(.*?)</rt>", inner, flags=re.DOTALL)
+        if not rt_match:
+            return re.sub(r"</?(?:rp|rb)>", "", inner)
+        rt_text = rt_match.group(1)
+        base_text = re.sub(r"<rp>.*?</rp>", "", inner, flags=re.DOTALL)
+        base_text = re.sub(r"<rt>.*?</rt>", "", base_text, flags=re.DOTALL)
+        base_text = re.sub(r"</?rb>", "", base_text)
+        return f"<rp>{base_text}<rt>{rt_text}</rt></ruby>"
+    return re.sub(r"<ruby>(.*?)</ruby>", _repl, text, flags=re.DOTALL)
+
+
+def trans_format_to_ruby(text):
+    if not text:
+        return text
+    text = re.sub(
+        r"<rp>((?:(?!</rp>|</ruby>).)*?)<rt>(.*?)</rt></ruby>",
+        r"<ruby>\1<rp>(</rp><rt>\2</rt><rp>)</rp></ruby>",
+        text,
+        flags=re.DOTALL
+    )
+    text = re.sub(
+        r"<ruby>((?:(?!</ruby>).)*?)<rt>(.*?)</rt></ruby>",
+        lambda m: m.group(0) if "<rp>" in m.group(1) else f"<ruby>{m.group(1)}<rp>(</rp><rt>{m.group(2)}</rt><rp>)</rp></ruby>",
+        text,
+        flags=re.DOTALL
+    )
+    return text
 
 def restore_img_placeholders(text, img_tags):
     for tag in img_tags:

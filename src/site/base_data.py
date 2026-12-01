@@ -3,6 +3,7 @@ import re
 
 
 EXPORT_TEXT = False
+USE_RUBY = False
 CONCURRENCY_LIMIT = 2
 CONCURRENCY_LIMIT_H = 1
 

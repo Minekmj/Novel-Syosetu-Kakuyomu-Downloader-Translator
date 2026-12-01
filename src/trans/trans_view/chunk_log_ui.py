@@ -32,17 +32,36 @@ from .ui_factory import create_button, create_label, create_layout
 class EpubRebuildWorker(QThread):
     finished_signal = Signal(bool, str)
 
-    def __init__(self, target_path: str, max_chars: Optional[int] = None):
+    def __init__(self, target_paths, max_chars: Optional[int] = None):
         super().__init__(None)
-        self.target_path = target_path
+        if isinstance(target_paths, (list, tuple)):
+            self.target_paths = list(target_paths)
+        else:
+            self.target_paths = [target_paths]
         self.max_chars = max_chars
 
     def run(self):
         try:
             from src.trans.trans_ai.change_translator import Change_file
-            res = Change_file(self.target_path, chunk=self.max_chars)
-            if res:
-                self.finished_signal.emit(True, res)
+            results = []
+            failed = []
+            for target_path in self.target_paths:
+                if target_path and os.path.exists(target_path):
+                    res = Change_file(target_path, chunk=self.max_chars)
+                    if res:
+                        results.append(res)
+                    else:
+                        failed.append(os.path.basename(os.path.normpath(target_path)))
+                else:
+                    failed.append(os.path.basename(os.path.normpath(str(target_path))))
+            if results:
+                if len(self.target_paths) > 1:
+                    msg = f"모든 작품({len(results)}/{len(self.target_paths)}개)의 EPUB을 재생성했습니다."
+                    if failed:
+                        msg += "\n실패: " + ", ".join(failed)
+                    self.finished_signal.emit(True, msg)
+                else:
+                    self.finished_signal.emit(True, "백업 폴더 내용으로 EPUB을 재생성했습니다.")
             else:
                 self.finished_signal.emit(False, "백업 폴더에서 EPUB을 재생성할 수 없습니다.")
         except Exception as e:
@@ -266,21 +285,23 @@ class ChunkCompareDialog(QDialog):
         root.addLayout(btn_row)
 
     def _persist_result(self, new_text: str):
-        ai_dir = self.session_context.get("ai_dir")
+        chunk_meta = (self.session_context.get("chunk_metas") or {}).get(self.idx) or {}
+        ai_dir = chunk_meta.get("ai_dir") or self.session_context.get("ai_dir")
+        local_idx = int(chunk_meta.get("local_idx") or self.idx)
         if ai_dir and os.path.isdir(ai_dir):
-            file_path = os.path.join(ai_dir, f"{self.idx}.txt")
+            file_path = os.path.join(ai_dir, f"{local_idx}.txt")
             try:
                 with open(file_path, "w", encoding="utf-8") as f:
                     f.write(new_text)
             except Exception:
                 pass
 
-        json_path = self.session_context.get("json_path")
+        json_path = chunk_meta.get("json_path") or self.session_context.get("json_path")
         if json_path and os.path.isfile(json_path):
             try:
                 with open(json_path, "r", encoding="utf-8") as f:
                     data = json.load(f)
-                key = str(self.idx - 1)
+                key = str(local_idx - 1)
                 if isinstance(data, dict) and key in data:
                     data[key] = new_text
                     with open(json_path, "w", encoding="utf-8") as f:
@@ -300,7 +321,8 @@ class ChunkCompareDialog(QDialog):
     def on_retry_clicked(self):
         if self.retry_worker is not None and self.retry_worker.isRunning():
             return
-        retry_config = self.session_context.get("retry_config") or {}
+        chunk_meta = (self.session_context.get("chunk_metas") or {}).get(self.idx) or {}
+        retry_config = chunk_meta.get("retry_config") or self.session_context.get("retry_config") or {}
         self.retry_btn.setEnabled(False)
         self.save_btn.setEnabled(False)
         self.status_lbl.setText("상태: 진행중 (재실행)")
@@ -369,7 +391,8 @@ class ChunkCardWidget(QFrame):
         self._expanded = False
 
         self.setObjectName("CardFrame_ui")
-        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
+        self.setMinimumWidth(0)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
         self.init_ui()
         self.set_status(self.status, self.result_text)
 
@@ -388,6 +411,10 @@ class ChunkCardWidget(QFrame):
 
         self.title_lbl = QLabel(self.label)
         self.title_lbl.setObjectName("lbl_title")
+        self.title_lbl.setWordWrap(True)
+        self.title_lbl.setMinimumWidth(0)
+        self.title_lbl.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.title_lbl.setToolTip(self.label)
         self.title_lbl.setStyleSheet("font-size: 13px; font-weight: 700;")
         left_col.addWidget(self.title_lbl)
 
@@ -517,7 +544,8 @@ class ChunkSessionWidget(QWidget):
         self.container = QWidget()
         self.container.setObjectName("no_back-chunkContainer")
         self.container.setStyleSheet("#no_back-chunkContainer { background: transparent; }")
-        self.container.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
+        self.container.setMinimumWidth(0)
+        self.container.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Maximum)
 
         self.cards_layout = QVBoxLayout(self.container)
         self.cards_layout.setContentsMargins(2, 2, 6, 4)
@@ -553,11 +581,14 @@ class ChunkSessionWidget(QWidget):
             if w is not None:
                 w.deleteLater()
         self.cards.clear()
+        chunk_metas = {}
 
         for ch in chunks:
             idx = int(ch.get("idx", 0))
             if idx <= 0:
                 continue
+            if ch.get("meta"):
+                chunk_metas[idx] = ch["meta"]
             card = self._create_card(
                 idx=idx,
                 source_text=str(ch.get("source") or ""),
@@ -568,6 +599,7 @@ class ChunkSessionWidget(QWidget):
             self.cards[idx] = card
             self.cards_layout.insertWidget(self.cards_layout.count() - 1, card)
 
+        self.session_context["chunk_metas"] = chunk_metas
         self._refresh_counts()
 
     def update_chunk(self, idx: int, status: str, result_text: Optional[str] = None, source_text: Optional[str] = None):
@@ -605,21 +637,23 @@ class ChunkSessionWidget(QWidget):
         self.count_lbl.setText(f"완료 {done} · 진행중 {running} · 대기중 {waiting} / 총 {total}")
 
     def _persist_chunk_result(self, idx: int, new_text: str):
-        ai_dir = self.session_context.get("ai_dir")
+        chunk_meta = (self.session_context.get("chunk_metas") or {}).get(idx) or {}
+        ai_dir = chunk_meta.get("ai_dir") or self.session_context.get("ai_dir")
+        local_idx = int(chunk_meta.get("local_idx") or idx)
         if ai_dir and os.path.isdir(ai_dir):
-            file_path = os.path.join(ai_dir, f"{idx}.txt")
+            file_path = os.path.join(ai_dir, f"{local_idx}.txt")
             try:
                 with open(file_path, "w", encoding="utf-8") as f:
                     f.write(new_text)
             except Exception:
                 pass
 
-        json_path = self.session_context.get("json_path")
+        json_path = chunk_meta.get("json_path") or self.session_context.get("json_path")
         if json_path and os.path.isfile(json_path):
             try:
                 with open(json_path, "r", encoding="utf-8") as f:
                     data = json.load(f)
-                key = str(idx - 1)
+                key = str(local_idx - 1)
                 if isinstance(data, dict) and key in data:
                     data[key] = new_text
                     with open(json_path, "w", encoding="utf-8") as f:
@@ -634,11 +668,12 @@ class ChunkSessionWidget(QWidget):
         if card is None or not card.source_text.strip():
             return
         self.update_chunk(idx, "진행중")
+        chunk_meta = (self.session_context.get("chunk_metas") or {}).get(idx) or {}
         worker = ChunkRetryWorker(
             kind=self.kind,
             idx=idx,
             source_text=card.source_text,
-            retry_config=self.session_context.get("retry_config") or {},
+            retry_config=chunk_meta.get("retry_config") or self.session_context.get("retry_config") or {},
         )
         self._retry_workers[idx] = worker
         worker.log_signal.connect(self._append_plain_chunk_log)
@@ -656,13 +691,32 @@ class ChunkSessionWidget(QWidget):
     def rebuild_epub_from_backup(self):
         if self._epub_worker is not None and self._epub_worker.isRunning():
             return
-        target_path = self.session_context.get("ai_dir") or self.session_context.get("json_path") or ""
-        if not target_path or not os.path.exists(target_path):
+        targets = []
+        for bt in (self.session_context.get("batch_targets") or []):
+            if bt and os.path.exists(bt):
+                targets.append(bt)
+
+        batch_id = self.session_context.get("batch_id")
+        board = getattr(self, "_board_ref", None)
+        if not targets and batch_id and board is not None:
+            for sid in board._session_order:
+                w = board.sessions.get(sid)
+                if w is not None and w.session_context.get("batch_id") == batch_id:
+                    tp = w.session_context.get("ai_dir") or w.session_context.get("json_path") or ""
+                    if tp and os.path.exists(tp):
+                        targets.append(tp)
+
+        if not targets:
+            target_path = self.session_context.get("ai_dir") or self.session_context.get("json_path") or ""
+            if target_path and os.path.exists(target_path):
+                targets = [target_path]
+
+        if not targets:
             QMessageBox.warning(self, "알림", "백업 폴더를 찾을 수 없습니다.")
             return
         self.rebuild_epub_btn.setEnabled(False)
         self.rebuild_epub_btn.setText("EPUB 재생성 중...")
-        self._epub_worker = EpubRebuildWorker(target_path)
+        self._epub_worker = EpubRebuildWorker(targets)
         self._epub_worker.finished_signal.connect(self._on_epub_rebuilt)
         self._epub_worker.start()
 
@@ -671,7 +725,7 @@ class ChunkSessionWidget(QWidget):
         self.rebuild_epub_btn.setText("EPUB 재생성")
         self._epub_worker = None
         if ok:
-            QMessageBox.information(self, "완료", "백업 폴더 내용으로 EPUB을 재생성했습니다.")
+            QMessageBox.information(self, "완료", msg or "백업 폴더 내용으로 EPUB을 재생성했습니다.")
         else:
             QMessageBox.warning(self, "실패", msg)
 
@@ -807,6 +861,7 @@ class ChunkBoardWidget(QWidget):
                     session_context=event,
                     parent=self.session_stack,
                 )
+                widget._board_ref = self
                 self.sessions[sid] = widget
                 self.session_stack.addWidget(widget)
                 self._add_session_pill(sid, tab_title)

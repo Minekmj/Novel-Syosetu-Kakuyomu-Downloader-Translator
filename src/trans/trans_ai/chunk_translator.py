@@ -14,6 +14,7 @@ from src.trans.prom import (
     SYSTEM_PROMPT_RAW_MINI,
     GLOSSARY_CONTEXT_MINI,
     IMG_PROMPT_RULE,
+    RUBY_PROMPT_RULE,
     CENSOR_PROMPT_RULE,
     GLOSSARY_CONTEXT
 )
@@ -28,6 +29,8 @@ from src.trans.trans_ai_utils import (
     get_japanese_ratio,
     build_dynamic_glossary,
     restore_img_placeholders,
+    ruby_to_trans_format,
+    trans_format_to_ruby,
     IMG_PLACEHOLDER
 )
 from . import config
@@ -56,6 +59,9 @@ def _build_chunk_system_prompt(current_chunk, masked_chunk, raw, expected_img_co
 
     if expected_img_count > 0:
         system_prompt += f"\n{IMG_PROMPT_RULE}\n"
+
+    if '<rp>' in masked_chunk and '<rt>' in masked_chunk and '</ruby>' in masked_chunk:
+        system_prompt += f"\n{RUBY_PROMPT_RULE}\n"
 
     if is_censored and config.USE_ADVANCED_CENSOR:
         system_prompt += f"\n{CENSOR_PROMPT_RULE}\n"
@@ -128,6 +134,9 @@ async def translate_chunk_safe_async(
     img_tags = config.IMG_TAG_PATTERN.findall(chunk)
     expected_img_count = len(img_tags)
     masked_chunk = config.IMG_TAG_PATTERN.sub(IMG_PLACEHOLDER, chunk)
+    has_ruby = '<ruby' in masked_chunk
+    if has_ruby:
+        masked_chunk = ruby_to_trans_format(masked_chunk)
 
     current_chunk = masked_chunk
     is_censored = False
@@ -324,6 +333,9 @@ async def translate_chunk_safe_async(
 
                     if expected_img_count > 0:
                         res_text = restore_img_placeholders(res_text, img_tags)
+
+                    if has_ruby or ('<rp>' in res_text and '<rt>' in res_text and '</ruby>' in res_text):
+                        res_text = trans_format_to_ruby(res_text)
 
                     _is_stopped(check, check_i)
                     if log_callback and not (check_i and check_i()):

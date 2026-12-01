@@ -4,7 +4,7 @@ import os
 from typing import Optional
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
-    QTabWidget, QWidget, QLineEdit, QComboBox, QSizePolicy, QFileDialog, QMessageBox
+    QTabWidget, QWidget, QLineEdit, QComboBox, QSizePolicy, QFileDialog, QMessageBox, QScrollArea, QFrame
 )
 from src.ai import AiRoute, AiTarget
 from src.system.load_save import load_data, save_data
@@ -92,14 +92,24 @@ class SettingsPanel(QTabWidget):
         tl.addStretch(1)
 
         tab, tl = self._tab('용어집', 'no_back-tabDict')
-        row = create_layout('h')
+        self.dictionary_rows = {}
+        self.dictionary_btn = create_button('설정', None, w=58)
+        self.dictionary_btn.hide()
         self.dictionary_status = create_label('선택된 작품 없음')
         self.dictionary_status.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         self.dictionary_status.setWordWrap(True)
-        row.addWidget(self.dictionary_status, 1)
-        self.dictionary_btn = create_button('설정', None, w=58)
-        row.addWidget(self.dictionary_btn)
-        tl.addLayout(row)
+
+        self.dict_scroll = QScrollArea()
+        self.dict_scroll.setWidgetResizable(True)
+        self.dict_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.dict_scroll.setAutoFillBackground(False)
+        self.dict_scroll.viewport().setAutoFillBackground(False)
+        self.dict_list_widget = QWidget()
+        self.dict_list_widget.setObjectName('no_back-dictList')
+        self.dict_list_layout = create_layout('v', (0, 0, 0, 0), 6, self.dict_list_widget)
+        self.dict_list_layout.addStretch(1)
+        self.dict_scroll.setWidget(self.dict_list_widget)
+        tl.addWidget(self.dict_scroll, 1)
 
         row = create_layout('h')
         row.addWidget(create_label('번역에 용어집 사용'))
@@ -107,7 +117,8 @@ class SettingsPanel(QTabWidget):
         self.glossary_toggle_btn = create_button('', self.toggle_glossary, w=78, checkable=True)
         row.addWidget(self.glossary_toggle_btn)
         tl.addLayout(row)
-        tl.addStretch(1)
+
+        self.set_dictionary_titles([], lambda _t: self.dictionary_btn.click())
 
         tab, tl = self._tab('프리셋', 'no_back-tabPre')
         row = create_layout('h')
@@ -468,3 +479,57 @@ class SettingsPanel(QTabWidget):
         except Exception as e:
             self.log_requested.emit(f"일본어 검사 실패: {e}")
             QMessageBox.critical(self, '검사 실패', f"일본어 검사 중 오류가 발생했습니다: {e}")
+
+    def set_dictionary_titles(self, titles_info, on_open_callback):
+        self.dictionary_rows = {}
+        while self.dict_list_layout.count() > 0:
+            item = self.dict_list_layout.takeAt(0)
+            w = item.widget()
+            if w is not None:
+                w.deleteLater()
+            elif item.layout() is not None:
+                sub = item.layout()
+                while sub.count() > 0:
+                    si = sub.takeAt(0)
+                    if si.widget() is not None:
+                        si.widget().deleteLater()
+
+        if not titles_info:
+            row_w = QWidget()
+            row_w.setObjectName('no_back-dictRow')
+            rl = create_layout('h', (0, 0, 0, 0), 6, row_w)
+            lbl = create_label('선택된 작품 없음')
+            lbl.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+            lbl.setWordWrap(True)
+            btn = create_button('설정', lambda: on_open_callback(''), w=58)
+            rl.addWidget(lbl, 1)
+            rl.addWidget(btn)
+            self.dict_list_layout.addWidget(row_w)
+            self.dictionary_status = lbl
+        else:
+            for idx, (title, count) in enumerate(titles_info):
+                row_w = QWidget()
+                row_w.setObjectName('no_back-dictRow')
+                rl = create_layout('h', (0, 0, 0, 0), 6, row_w)
+                if title:
+                    txt = f"{title} ({count}개)" if count > 0 else f"{title} (등록된 용어 없음)"
+                else:
+                    txt = '작품명을 찾을 수 없습니다.'
+                lbl = create_label(txt)
+                lbl.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+                lbl.setWordWrap(True)
+                btn = create_button('설정', lambda _, t=title: on_open_callback(t), w=58)
+                rl.addWidget(lbl, 1)
+                rl.addWidget(btn)
+                self.dict_list_layout.addWidget(row_w)
+                self.dictionary_rows[title] = lbl
+                if idx == 0:
+                    self.dictionary_status = lbl
+
+        self.dict_list_layout.addStretch(1)
+
+    def update_dictionary_title_count(self, title, count):
+        lbl = self.dictionary_rows.get(title)
+        if lbl is not None:
+            txt = f"{title} ({count}개)" if count > 0 else f"{title} (등록된 용어 없음)"
+            lbl.setText(txt)

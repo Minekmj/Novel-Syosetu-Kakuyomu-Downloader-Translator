@@ -3,7 +3,7 @@ import re
 
 class EpisodeStorage:
     @staticmethod
-    def read_backup(title_path, current_idx, trs_path, act_massage, total_count, progress_state, label_callback, printcall):
+    def read_backup(title_path, current_idx, trs_path, act_massage, total_count, progress_state, label_callback, printcall, use_ruby=False):
         backup_file = None
         prefix = f"[{current_idx}] "
         if os.path.exists(title_path):
@@ -32,6 +32,10 @@ class EpisodeStorage:
                     a = body.find(act_massage)
                     if a > 0:
                         body = body[0:a]
+
+                if not use_ruby and "<ruby" in body:
+                    from .base import strip_ruby_tags
+                    body = strip_ruby_tags(body)
 
                 with open(trs_file_path, "w", encoding="utf-8") as f:
                     f.write(subtitle + "\n\n" + body + "\n\n")

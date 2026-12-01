@@ -67,9 +67,13 @@ def create_merged_txt(folder_path, output_txt_path, book_title, extract_number_f
                 out_f.write(f"{subtitle}\n")
                 out_f.write(f"{'=' * 30}\n\n")
 
+                use_ruby = getattr(base_data, "USE_RUBY", False) or (state.get("minedown_setting_USE_RUBY", "False") == "True")
                 for line in lines[1:]:
                     if line:
                         processed_text = process_text_line(line)
+                        if not use_ruby and "<ruby" in processed_text:
+                            from src.site.down.base import strip_ruby_tags
+                            processed_text = strip_ruby_tags(processed_text)
                         if processed_text != '':
                             out_f.write(f"{processed_text}\n")
                         else:
@@ -113,7 +117,14 @@ def create_merged_txt(folder_path, output_txt_path, book_title, extract_number_f
                 if not stripped_line:
                     continue
 
-                clean_text = re.sub(r'<[^>]+>', '', stripped_line)
+                use_ruby = getattr(base_data, "USE_RUBY", False) or (state.get("minedown_setting_USE_RUBY", "False") == "True")
+                if use_ruby and "<ruby" in stripped_line:
+                    clean_text = re.sub(r'<(?!/?(?:ruby|rp|rt)\b)[^>]+>', '', stripped_line)
+                else:
+                    if "<ruby" in stripped_line:
+                        from src.site.down.base import strip_ruby_tags
+                        stripped_line = strip_ruby_tags(stripped_line)
+                    clean_text = re.sub(r'<[^>]+>', '', stripped_line)
 
                 if clean_text:
                     processed_text = process_text_line(clean_text)

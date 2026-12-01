@@ -283,6 +283,11 @@ class DownloadTab(BaseSettingsTab):
         raw_desc.setWordWrap(True)
         down_layout.addWidget(raw_desc)
 
+        self.use_ruby_item = self.register_item(
+            SettingCheckBox("USE_RUBY", text="ruby 사용하기", default=False, parent=self)
+        )
+        down_layout.addWidget(self.use_ruby_item.widget)
+
         layout.addWidget(down_group)
 
         epub_group = QGroupBox("EPUB 설정")

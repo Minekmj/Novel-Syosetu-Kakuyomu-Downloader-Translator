@@ -150,14 +150,45 @@ class TranslateThread(QThread):
         self.ai_target = ai_target
         self.session_id = session_id
 
+    def _run_auto_check_for_json(self, json_path):
+        F = bool(json_path) and str(state.get("minedown_setting_auto_check", False)).lower() in ("true", "1")
+        if not F:
+            return False
+        self.log_changed.emit(f"일본어 잔존 자동 검사 및 수정 시작: {os.path.basename(json_path)}")
+        result = inspect_json_japanese(json_path, ratio_threshold=0.0, char_count_threshold=1)
+        is_change = JapaneseCheckCode(result, self.log_changed.emit)
+        if is_change:
+            try:
+                import json as _json
+                from src.trans.trans_ai.change_translator import _find_backup_dir
+                bdir = _find_backup_dir(json_path, self.max_chars)
+                if bdir and os.path.isdir(bdir) and os.path.isfile(json_path):
+                    with open(json_path, "r", encoding="utf-8") as jf:
+                        jdata = _json.load(jf)
+                    for k, v in jdata.items():
+                        if str(k).isdigit() and isinstance(v, str):
+                            cpath = os.path.join(bdir, f"{int(k) + 1}.txt")
+                            with open(cpath, "w", encoding="utf-8") as cf:
+                                cf.write(v)
+            except Exception as sync_err:
+                self.log_changed.emit(f"백업 폴더 동기화 경고: {sync_err}")
+        return is_change
+
     def run(self):
         try:
             def progress(done, total, message):
                 self.progress_changed.emit(done, total, message)
                 self.log_changed.emit(message)
 
+            is_multi = isinstance(self.file_path, (list, tuple))
             self.log_changed.emit("=" * 60)
-            self.log_changed.emit(f"파일: {self.file_path}")
+            if is_multi:
+                self.log_changed.emit(f"다중 파일 ({len(self.file_path)}개)")
+                for entry in self.file_path:
+                    ep = entry["path"] if isinstance(entry, dict) else entry
+                    self.log_changed.emit(f" - {ep}")
+            else:
+                self.log_changed.emit(f"파일: {self.file_path}")
             self.log_changed.emit(f"모델: {self.model_name}")
             self.log_changed.emit(f"RPM: {self.rpm}")
             self.log_changed.emit(f"Temperature: {self.temperature}")
@@ -169,7 +200,38 @@ class TranslateThread(QThread):
             
             json = ""
 
-            if self.file_path.lower().endswith(".json"):
+            if is_multi:
+                file_entries = [
+                    e if isinstance(e, dict) else {"path": e, "title": ""}
+                    for e in self.file_path
+                ]
+                dicts_by_title = self.dict if isinstance(self.dict, dict) else {}
+
+                def _on_multi_file_done(json_path):
+                    if not self.check():
+                        self._run_auto_check_for_json(json_path)
+
+                trans_ai.TransAi_Multi(
+                    file_entries,
+                    max_chars=self.max_chars,
+                    model_name=self.model_name,
+                    rpm=self.rpm,
+                    temperature=self.temperature,
+                    max_concurrent=self.max_concurrent,
+                    progress_callback=progress,
+                    log_callback=self.log_changed.emit,
+                    dicts_by_title=dicts_by_title,
+                    check=self.check,
+                    check_i=self.check_i,
+                    br_start=self.br_start,
+                    isno_x=self.isno_x,
+                    thinking_budget=self.thinking_budget,
+                    ai_target=self.ai_target,
+                    session_id=self.session_id,
+                    chunk_callback=self.chunk_changed.emit,
+                    on_file_completed=_on_multi_file_done
+                )
+            elif self.file_path.lower().endswith(".json"):
                 self.log_changed.emit("JSON 파일 감지 → 복원/재번역 모드")
 
                 json = trans_ai.TransAi_From_Json(
@@ -230,26 +292,8 @@ class TranslateThread(QThread):
                 )
 
             if not self.check():
-                F = json != "" and str(state.get("minedown_setting_auto_check", False)).lower() in ("true", "1")
-                if F:
-                    self.log_changed.emit("일본어 잔존 자동 검사 및 수정 시작...")
-                    result = inspect_json_japanese(json, ratio_threshold=0.0, char_count_threshold=1)
-                    is_change = JapaneseCheckCode(result, self.log_changed.emit)
-                    if is_change:
-                        try:
-                            import json as _json
-                            from src.trans.trans_ai.change_translator import _find_backup_dir
-                            bdir = _find_backup_dir(json, self.max_chars)
-                            if bdir and os.path.isdir(bdir) and os.path.isfile(json):
-                                with open(json, "r", encoding="utf-8") as jf:
-                                    jdata = _json.load(jf)
-                                for k, v in jdata.items():
-                                    if str(k).isdigit() and isinstance(v, str):
-                                        cpath = os.path.join(bdir, f"{int(k) + 1}.txt")
-                                        with open(cpath, "w", encoding="utf-8") as cf:
-                                            cf.write(v)
-                        except Exception as sync_err:
-                            self.log_changed.emit(f"백업 폴더 동기화 경고: {sync_err}")
+                if not is_multi and json != "":
+                    if self._run_auto_check_for_json(json):
                         trans_ai.Change_file(json, self.max_chars, self.check, self.check_i)
                         self.log_changed.emit("일본어 자동 수정 후 EPUB 재생성 완료")
 

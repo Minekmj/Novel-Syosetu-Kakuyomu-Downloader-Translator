@@ -186,7 +186,9 @@ def Change_file(
                 normal_header.append(episode)
             epub_text = '\n'.join(normal_header) + f'\n+---+\n{final_result}'
 
-        down.create_epub_from_merged_txt(txt_value=epub_text, RAW=raw)
+        epub_ok = down.create_epub_from_merged_txt(txt_value=epub_text, RAW=raw)
+        if not epub_ok:
+            return ''
 
         if _is_stopped(check, check_i):
             return ''

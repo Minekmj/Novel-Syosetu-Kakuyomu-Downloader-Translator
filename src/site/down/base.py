@@ -11,13 +11,67 @@ from .media import MediaHandler
 from .utils import prepare_title_path
 
 
+def strip_ruby_tags(text: str) -> str:
+    if not text or "<ruby" not in text:
+        return text
+    def _repl(m):
+        inner = m.group(1)
+        inner = re.sub(r"<rp>.*?</rp>", "", inner, flags=re.DOTALL)
+        inner = re.sub(r"<rt>.*?</rt>", "", inner, flags=re.DOTALL)
+        inner = re.sub(r"</?rb>", "", inner)
+        return inner
+    return re.sub(r"<ruby>(.*?)</ruby>", _repl, text, flags=re.DOTALL)
+
+
+def _format_ruby_tag(ruby_tag) -> str:
+    rt_tags = ruby_tag.find_all("rt")
+    if not rt_tags:
+        return ruby_tag.get_text(strip=True)
+
+    parts = []
+    base_buf = []
+    for child in list(ruby_tag.children):
+        name = getattr(child, "name", None)
+        if name == "rp":
+            continue
+        elif name == "rt":
+            rt_text = child.get_text(strip=True)
+            base_text = "".join(base_buf).strip()
+            base_buf = []
+            if base_text or rt_text:
+                parts.append(f"<ruby>{base_text}<rp>(</rp><rt>{rt_text}</rt><rp>)</rp></ruby>")
+        elif name is not None:
+            # e.g. <rb>, <span>, etc.
+            if child.find("rt"):
+                # nested rt inside child
+                parts.append(_format_ruby_tag(child))
+            else:
+                base_buf.append(child.get_text())
+        else:
+            base_buf.append(str(child))
+
+    if base_buf:
+        trailing = "".join(base_buf).strip()
+        if trailing:
+            parts.append(trailing)
+
+    return "".join(parts) if parts else ruby_tag.get_text(strip=True)
+
+
 class ContentParser:
     @staticmethod
-    def parse(content_element, export_text=False):
-        for tag in content_element.find_all(["rt", "rp"]):
-            tag.decompose()
+    def parse(content_element, export_text=False, use_ruby=False):
+        from bs4 import NavigableString
+        ruby_map = {}
+        ruby_idx = 0
         for ruby in content_element.find_all("ruby"):
-            ruby.replace_with(ruby.get_text(strip=True))
+            if ruby.find_parent("ruby"):
+                continue
+            formatted = _format_ruby_tag(ruby)
+            token = f"__RUBY_TOKEN_{ruby_idx}__"
+            ruby_idx += 1
+            ruby_map[token] = formatted
+            ruby.replace_with(NavigableString(token))
 
         p_tags = content_element.find_all("p")
         if not p_tags:
@@ -39,11 +93,19 @@ class ContentParser:
 
             p_clean = re.sub(r"《《(.+?)》》", r"\1", p_text)
 
+            p_raw = p_clean
+            p_body = p_clean
+            if ruby_map:
+                for token, formatted in ruby_map.items():
+                    if token in p_clean:
+                        p_raw = p_raw.replace(token, formatted)
+                        p_body = p_body.replace(token, formatted if use_ruby else strip_ruby_tags(formatted))
+
             if p_text or (export_text and not p_text):
-                body_paragraphs.append(p_clean)
+                body_paragraphs.append(p_body)
 
             if p_text or not p_text:
-                body_paragraphs_raw.append(p_clean)
+                body_paragraphs_raw.append(p_raw)
 
         body = "\n".join(body_paragraphs)
         body_raw = "\n".join(body_paragraphs_raw)
@@ -100,8 +162,9 @@ class BaseSite:
         max_retries=3
     ):
         with sem:
+            use_ruby = getattr(self.base_data, "USE_RUBY", False) if self.base_data else (state.get("minedown_setting_USE_RUBY", "False") == "True")
             if EpisodeStorage.read_backup(
-                title_path, current_idx, trs_path, act_massage, total_count, progress_state, label_callback, print
+                title_path, current_idx, trs_path, act_massage, total_count, progress_state, label_callback, print, use_ruby=use_ruby
             ):
                 return True
 
@@ -130,7 +193,7 @@ class BaseSite:
                     )
 
                     export_text = getattr(self.base_data, "EXPORT_TEXT", False) if self.base_data else False
-                    body, body_raw = ContentParser.parse(content_element, export_text)
+                    body, body_raw = ContentParser.parse(content_element, export_text, use_ruby=use_ruby)
 
                     EpisodeStorage.save_episode(title_path, trs_path, current_idx, subtitle, body, body_raw, act_massage)
                     EpisodeStorage.update_progress(progress_state, total_count, label_callback)

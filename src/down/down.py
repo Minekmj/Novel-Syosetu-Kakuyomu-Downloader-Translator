@@ -61,6 +61,9 @@ p {{ margin: 0; padding: 0; text-indent: 1em; text-align: left; }}
 p + p {{ margin-top: 0.3em; }}
 img {{ max-width: 100%; height: auto; display: block; margin: 0 auto; }}
 strong, b {{ font-weight: bold; }}
+ruby {{ ruby-align: center; }}
+rt {{ font-size: 0.55em; line-height: 1.2; }}
+rp {{ display: none; }}
 .chapter-title {{
     margin: 0 0 2.2em 0; padding: 0;
     text-align: {sub_align};
@@ -125,6 +128,35 @@ def create_epub_from_merged_txt(input_txt_path="", base_dir=".", txt_value="", R
         if not os.path.exists(src_img_dir):
             src_img_dir = os.path.join("out", "img")
         used_images = set()
+
+        def protect_ruby_tags(text):
+            if "<ruby" not in text:
+                return text, {}
+            ruby_map = {}
+            idx = 0
+            def _repl(m):
+                nonlocal idx
+                inner = m.group(1)
+                rt_match = re.search(r"<rt>(.*?)</rt>", inner, flags=re.DOTALL)
+                if rt_match:
+                    rt_val = html.escape(rt_match.group(1))
+                    base_val = re.sub(r"<rp>.*?</rp>", "", inner, flags=re.DOTALL)
+                    base_val = re.sub(r"<rt>.*?</rt>", "", base_val, flags=re.DOTALL)
+                    base_val = html.escape(re.sub(r"</?rb>", "", base_val))
+                    canonical = f"<ruby>{base_val}<rp>(</rp><rt>{rt_val}</rt><rp>)</rp></ruby>"
+                else:
+                    canonical = html.escape(re.sub(r"<[^>]+>", "", inner))
+                token = f"__EPUB_RUBY_{idx}__"
+                idx += 1
+                ruby_map[token] = canonical
+                return token
+            protected = re.sub(r"<ruby>(.*?)</ruby>", _repl, text, flags=re.DOTALL)
+            return protected, ruby_map
+
+        def restore_ruby_tags(text, ruby_map):
+            for token, canonical in ruby_map.items():
+                text = text.replace(token, canonical)
+            return text
 
         def process_img_tags_in_line(text):
             def replacer(match):
@@ -229,8 +261,11 @@ def create_epub_from_merged_txt(input_txt_path="", base_dir=".", txt_value="", R
                     if not cleaned.strip():
                         processed_lines.append("<p><br/></p>")
                         continue
+                    cleaned, ruby_map = protect_ruby_tags(cleaned)
                     cleaned = cleaned.replace("「", "“").replace("」", "”").replace("｢", "“").replace("｣", "”").replace("<", "〈").replace(">", "〉")
                     cleaned = re.sub(r"\*\*(.*?)\*\*", r"<b>\1</b>", cleaned)
+                    if ruby_map:
+                        cleaned = restore_ruby_tags(cleaned, ruby_map)
                     line_html = f"<p>{cleaned}</p>"
                     line_html = process_img_tags_in_line(line_html)
                     line_html = line_html.replace("<p></p>", "")
@@ -307,8 +342,9 @@ def create_epub_from_merged_txt(input_txt_path="", base_dir=".", txt_value="", R
                     processed_lines = []
                     back_center = False
                     for line_index, line in enumerate(merged_body_lines):
+                        protected_line, ruby_map = protect_ruby_tags(line)
                         cleaned = (
-                            line
+                            protected_line
                             .replace("「", "“")
                             .replace("」", "”")
                             .replace("｢", "“")
@@ -318,9 +354,11 @@ def create_epub_from_merged_txt(input_txt_path="", base_dir=".", txt_value="", R
                             .replace("（", "'")
                             .replace("）", "'")
                             if globals().get("USE_Quotation_marks", True)
-                            else line
+                            else protected_line
                         )
                         cleaned = re.sub(r"\*\*(.*?)\*\*", r"<b>\1</b>", cleaned)
+                        if ruby_map:
+                            cleaned = restore_ruby_tags(cleaned, ruby_map)
                         stripped_for_check = re.sub(r"\s+", "", cleaned)
                         start = (
                             "<p><br/></p>"
@@ -369,15 +407,44 @@ def create_epub_from_merged_txt(input_txt_path="", base_dir=".", txt_value="", R
         os.makedirs(out_folder, exist_ok=True)
         out_folder = os.path.join(out_folder, "epub")
         os.makedirs(out_folder, exist_ok=True)
-        output_epub_path = os.path.join(out_folder, re.sub(r'[\\/:*?"<>|]', "_", book_title) + ".epub")
-        with zipfile.ZipFile(output_epub_path, "w", zipfile.ZIP_DEFLATED) as epub_zip:
-            epub_zip.write(os.path.join(build_dir, "mimetype"), "mimetype", compress_type=zipfile.ZIP_STORED)
-            for root, dirs, files in os.walk(build_dir):
-                for file in files:
-                    if file == "mimetype":
-                        continue
-                    full_path = os.path.join(root, file)
-                    epub_zip.write(full_path, os.path.relpath(full_path, build_dir))
+        safe_epub_base = re.sub(r'[\\/:*?"<>|]', "_", book_title)
+        output_epub_path = os.path.join(out_folder, safe_epub_base + ".epub")
+
+        def _write_epub_zip(target_path):
+            with zipfile.ZipFile(target_path, "w", zipfile.ZIP_DEFLATED) as epub_zip:
+                epub_zip.write(os.path.join(build_dir, "mimetype"), "mimetype", compress_type=zipfile.ZIP_STORED)
+                for root, dirs, files in os.walk(build_dir):
+                    for file in files:
+                        if file == "mimetype":
+                            continue
+                        full_path = os.path.join(root, file)
+                        epub_zip.write(full_path, os.path.relpath(full_path, build_dir))
+
+        written = False
+        last_err = None
+        for attempt in range(3):
+            try:
+                _write_epub_zip(output_epub_path)
+                written = True
+                break
+            except PermissionError as pe:
+                last_err = pe
+                time.sleep(0.3)
+
+        if not written:
+            for suffix_idx in range(1, 20):
+                alt_path = os.path.join(out_folder, f"{safe_epub_base} ({suffix_idx}).epub")
+                try:
+                    _write_epub_zip(alt_path)
+                    print(f"[경고] 기존 EPUB 파일이 사용 중이어서 새 이름으로 저장했습니다: {os.path.basename(alt_path)}")
+                    written = True
+                    break
+                except PermissionError as pe:
+                    last_err = pe
+                    continue
+
+        if not written and last_err is not None:
+            raise last_err
         shutil.rmtree(build_dir)
         return True
     finally:

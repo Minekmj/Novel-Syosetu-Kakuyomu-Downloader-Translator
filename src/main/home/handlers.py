@@ -18,6 +18,7 @@ def init_system_config():
 
     trans_view.trans_ai.CUSTOM_AI_PROMPT = data.get("AI_PROMPT", "")
     down.downin.base_data.EXPORT_TEXT = data.get("RAW_TEXT", False)
+    down.downin.base_data.USE_RUBY = data.get("USE_RUBY", False)
     down.downin.base_data.ORIGIN_NAME = data.get("origin_name", False)
 
     trans_view.trans_ai.USE_ADVANCED_CENSOR = data.get("CENSOR_ADVANCED", False)
@@ -63,6 +64,7 @@ def handle_settings_dialog(parent_window):
             trans_view.OUT = selected_path
 
         down.downin.base_data.EXPORT_TEXT = new_settings.get("RAW_TEXT", False)
+        down.downin.base_data.USE_RUBY = new_settings.get("USE_RUBY", False)
         down.downin.base_data.ORIGIN_NAME = new_settings.get("origin_name", False)
 
         save_data(data)

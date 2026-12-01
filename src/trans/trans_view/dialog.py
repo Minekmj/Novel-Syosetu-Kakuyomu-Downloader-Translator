@@ -30,7 +30,10 @@ class TranslateDialog(QDialog):
         self.is_stop_i = False
         self.file_path = ''
         self.file_title = ''
+        self.file_entries = []
         self.current_dictionary = {}
+        self.dictionaries_by_title = {}
+        self.dict_dialogs = {}
         self.thread = None
         self.current_run_id = None
 
@@ -100,7 +103,7 @@ class TranslateDialog(QDialog):
 
     def connect_signals(self):
         self.model_panel.set_settings_panel(self.settings_panel)
-        self.file_panel.file_selected.connect(self.on_file_selected)
+        self.file_panel.files_selected.connect(self.on_files_selected)
         self.settings_panel.params_changed.connect(self.model_panel.update_active_model)
 
         default_edit = self.settings_panel.api_edits.get(trans_ai.AI_TARGET)
@@ -134,59 +137,84 @@ class TranslateDialog(QDialog):
 
     def dragEnterEvent(self, event):
         if event.mimeData().hasUrls():
-            path = event.mimeData().urls()[0].toLocalFile().lower()
-            if path.endswith(('.txt', '.json')):
+            paths = [u.toLocalFile().lower() for u in event.mimeData().urls()]
+            if any(p.endswith(('.txt', '.json')) for p in paths):
                 event.acceptProposedAction()
 
     def dropEvent(self, event):
         urls = event.mimeData().urls()
         if urls:
-            self.set_file(urls[0].toLocalFile())
+            paths = [u.toLocalFile() for u in urls if u.toLocalFile().lower().endswith(('.txt', '.json'))]
+            if paths:
+                self.file_panel.set_files(paths)
 
     def set_file(self, path):
         self.file_panel.set_file(path)
 
-    def on_file_selected(self, path, title, kind):
-        self.file_path = path
-        self.file_title = title
+    def on_files_selected(self, entries):
+        self.file_entries = list(entries or [])
+        if not self.file_entries:
+            return
 
-        if self.file_title:
-            self.status_label.setText(f"{kind}  ·  {self.file_title}")
+        first = self.file_entries[0]
+        self.file_path = first['path']
+        self.file_title = first['title']
+
+        if len(self.file_entries) == 1:
+            if self.file_title:
+                self.status_label.setText(f"{first['kind']}  ·  {self.file_title}")
+            else:
+                self.status_label.setText(first['kind'])
+            self.log_panel.add_log(f"파일 선택: {first['path']}")
+            self.log_panel.add_log(f"작업 방식: {first['kind']}")
+            if self.file_title:
+                self.log_panel.add_log(f"작품명 감지: {self.file_title}")
+            else:
+                self.log_panel.add_log('작품명을 찾지 못했습니다.')
         else:
-            self.status_label.setText(kind)
-
-        self.log_panel.add_log(f"파일 선택: {path}")
-        self.log_panel.add_log(f"작업 방식: {kind}")
-
-        if self.file_title:
-            self.log_panel.add_log(f"작품명 감지: {self.file_title}")
-        else:
-            self.log_panel.add_log('작품명을 찾지 못했습니다.')
+            self.status_label.setText(f"다중 번역  ·  {len(self.file_entries)}개 파일")
+            self.log_panel.add_log(f"다중 파일 선택 ({len(self.file_entries)}개):")
+            for e in self.file_entries:
+                t_disp = e['title'] or '작품명 미정'
+                self.log_panel.add_log(f" - {e['path']} ({e['kind']} / {t_disp})")
 
         self.load_dictionary_for_title()
 
-        if self.current_dictionary:
-            self.log_panel.add_log(f"용어집 자동 선택: {len(self.current_dictionary)}개")
-        else:
-            self.log_panel.add_log('해당 작품에 등록된 용어집이 없습니다.')
+        if len(self.file_entries) == 1:
+            if self.current_dictionary:
+                self.log_panel.add_log(f"용어집 자동 선택: {len(self.current_dictionary)}개")
+            else:
+                self.log_panel.add_log('해당 작품에 등록된 용어집이 없습니다.')
 
     def load_dictionary_for_title(self):
         data = load_data()
         dictionary = data.get('dictionary', {}) if isinstance(data, dict) else {}
-        self.current_dictionary = dictionary.get(self.file_title, {}) if isinstance(dictionary, dict) else {}
-        if not isinstance(self.current_dictionary, dict):
-            self.current_dictionary = {}
+        if not isinstance(dictionary, dict):
+            dictionary = {}
 
-        if self.file_title:
-            if self.current_dictionary:
-                self.settings_panel.dictionary_status.setText(f"{self.file_title} ({len(self.current_dictionary)}개)")
-            else:
-                self.settings_panel.dictionary_status.setText(f"{self.file_title} (등록된 용어 없음)")
-        else:
-            self.settings_panel.dictionary_status.setText('작품명을 찾을 수 없습니다.')
+        self.dictionaries_by_title = {}
+        unique_titles = []
+        seen_titles = set()
+        for e in (self.file_entries or [{'title': self.file_title}]):
+            t = e.get('title', '')
+            if t not in seen_titles:
+                seen_titles.add(t)
+                unique_titles.append(t)
 
-    def open_dictionary_dialog(self):
-        if not self.file_title:
+        titles_info = []
+        for t in unique_titles:
+            d = dictionary.get(t, {}) if t else {}
+            if not isinstance(d, dict):
+                d = {}
+            self.dictionaries_by_title[t] = dict(d)
+            titles_info.append((t, len(d)))
+
+        self.current_dictionary = dict(self.dictionaries_by_title.get(self.file_title, {}))
+        self.settings_panel.set_dictionary_titles(titles_info, self.open_dictionary_dialog)
+
+    def open_dictionary_dialog(self, target_title=None):
+        title = self.file_title if (target_title is None or target_title is False) else target_title
+        if not title:
             QMessageBox.warning(self, '알림', '먼저 번역할 파일을 선택하세요.\nTXT 파일은 첫 줄을 작품명으로 사용합니다.')
             return
 
@@ -200,7 +228,7 @@ class TranslateDialog(QDialog):
             ai_target = m.get('ai_target', trans_ai.AI_TARGET)
 
         try:
-            old_dlg = getattr(self, 'dict_dialog', None)
+            old_dlg = self.dict_dialogs.get(title)
             if old_dlg is not None:
                 try:
                     if old_dlg.isVisible():
@@ -210,25 +238,29 @@ class TranslateDialog(QDialog):
                 except RuntimeError:
                     pass
 
-            dialog = DictionaryDialog(self, self.file_title, self.current_dictionary, model_name, rpm, ai_target=ai_target)
+            cur_dict = dict(self.dictionaries_by_title.get(title, {}))
+            dialog = DictionaryDialog(self, title, cur_dict, model_name, rpm, ai_target=ai_target)
             dialog.setModal(False)
             dialog.setWindowModality(Qt.WindowModality.NonModal)
             dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
-            self.dict_dialog = dialog
+            self.dict_dialogs[title] = dialog
 
-            def _on_accepted(dlg=dialog):
-                self.current_dictionary = dict(dlg.dictionary)
+            def _on_accepted(dlg=dialog, t=title):
+                new_dict = dict(dlg.dictionary)
+                self.dictionaries_by_title[t] = new_dict
+                if t == self.file_title:
+                    self.current_dictionary = new_dict
                 data = load_data()
                 if not isinstance(data.get('dictionary'), dict):
                     data['dictionary'] = {}
-                data['dictionary'][self.file_title] = self.current_dictionary
+                data['dictionary'][t] = new_dict
                 save_data(data)
-                self.settings_panel.dictionary_status.setText(f"{self.file_title} ({len(self.current_dictionary)}개)")
-                self.log_panel.add_log(f"용어집 저장 완료: {self.file_title} ({len(self.current_dictionary)}개)")
+                self.settings_panel.update_dictionary_title_count(t, len(new_dict))
+                self.log_panel.add_log(f"용어집 저장 완료: {t} ({len(new_dict)}개)")
 
-            def _on_destroyed():
-                if getattr(self, 'dict_dialog', None) is dialog:
-                    self.dict_dialog = None
+            def _on_destroyed(t=title, dlg=dialog):
+                if self.dict_dialogs.get(t) is dlg:
+                    self.dict_dialogs.pop(t, None)
 
             dialog.accepted.connect(_on_accepted)
             dialog.destroyed.connect(_on_destroyed)
@@ -289,7 +321,16 @@ class TranslateDialog(QDialog):
         isno_xs = tuple(x['isno_x'] for x in model_configs)
         thinking_budgets = tuple(x.get('thinking_budget', '기본값') for x in model_configs)
         ai_targets = tuple(x.get('ai_target', 0) for x in model_configs)
-        dict_data = dict(self.current_dictionary) if self.settings_panel.glossary_enabled else {}
+        is_multi = len(self.file_entries) > 1
+        if is_multi:
+            dict_data = {
+                t: dict(d)
+                for t, d in self.dictionaries_by_title.items()
+            } if self.settings_panel.glossary_enabled else {}
+            target_arg = [{'path': e['path'], 'title': e['title']} for e in self.file_entries]
+        else:
+            dict_data = dict(self.current_dictionary) if self.settings_panel.glossary_enabled else {}
+            target_arg = self.file_path
 
         self.is_trans = True
         self.is_stop = False
@@ -312,9 +353,12 @@ class TranslateDialog(QDialog):
                 f"추론: {config.get('thinking_budget', '기본값')}"
             )
 
-        self.log_panel.add_log(f"작품명: {self.file_title}")
+        if is_multi:
+            self.log_panel.add_log(f"다중 번역 대상: {len(self.file_entries)}개 파일")
+        else:
+            self.log_panel.add_log(f"작품명: {self.file_title}")
         self.log_panel.add_log(f"청크 글자수: {max_chars}")
-        self.log_panel.add_log('용어집: ' + (f"활성 ({len(dict_data)}개)" if self.settings_panel.glossary_enabled else '비활성'))
+        self.log_panel.add_log('용어집: ' + ('활성' if self.settings_panel.glossary_enabled else '비활성'))
         self.log_panel.add_log('=' * 55)
 
         self.current_run_id = uuid.uuid4().hex[:10]
@@ -331,7 +375,7 @@ class TranslateDialog(QDialog):
 
         try:
             self.thread = TranslateThread(
-                self.file_path,
+                target_arg,
                 model_names,
                 rpms,
                 temperatures,

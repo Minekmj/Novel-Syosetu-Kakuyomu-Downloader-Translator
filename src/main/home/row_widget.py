@@ -1,3 +1,5 @@
+import os
+import re
 import webbrowser
 from PySide6.QtWidgets import (
     QWidget, QFrame, QVBoxLayout, QHBoxLayout,
@@ -8,7 +10,8 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QAction
 
 import src.down.down as down
-from src.system.data import load_data, save_data
+from src.app_state import state
+from src.system.data import load_data, save_data, open_folder
 import src.main.thread_pyqt as thread_pyqt
 from .dialogs import EditTitleDialog, EditTitleRawDialog, EditActDialog, DownloadDetailDialog
 
@@ -173,6 +176,7 @@ class AddressRowWidget(QWidget):
         act_massege_action = QAction("작가의 말 트리거 수정", self)
         copy_action = QAction("URL 복사", self)
         visit_action = QAction("브라우저 열기", self)
+        backup_action = QAction("백업 바로가기", self)
         delete_action = QAction("삭제", self)
 
         edit_title_action.triggered.connect(self.open_edit_title_dialog)
@@ -180,6 +184,7 @@ class AddressRowWidget(QWidget):
         act_massege_action.triggered.connect(self.open_edit_act_massege_dialog)
         copy_action.triggered.connect(lambda: QApplication.clipboard().setText(self.site_url))
         visit_action.triggered.connect(self.open_browser)
+        backup_action.triggered.connect(self.open_backup_folder)
         delete_action.triggered.connect(self.del_btn.click)
 
         menu.addAction(edit_title_action)
@@ -189,6 +194,7 @@ class AddressRowWidget(QWidget):
         menu.addSeparator()
         menu.addAction(copy_action)
         menu.addAction(visit_action)
+        menu.addAction(backup_action)
         menu.addSeparator()
         menu.addAction(delete_action)
 
@@ -270,3 +276,32 @@ class AddressRowWidget(QWidget):
             self.act_massage, self, self.title_raw_text, main_win
         )
         dialog.show()
+
+    def open_backup_folder(self):
+        from src.site.down.utils import clean_raw_title
+        raw_title = (self.title_raw_text or "").strip()
+        if not raw_title:
+            data = load_data()
+            raw_title = (data.get("list", {}).get(self.title_text, {}).get("original_title", "") or "").strip()
+        if not raw_title:
+            try:
+                raw_title = (down.downin.CheckTitle_Raw(self.site_url) or "").strip()
+            except Exception:
+                raw_title = ""
+        if not raw_title:
+            raw_title = self.title_text or ""
+
+        r_book_title = clean_raw_title(raw_title)
+        r_book_title = re.sub(r'[\\/:*?"<>|]', "_", r_book_title).strip()
+        r_book_title = down.downin.base_data.sanitize_file_name(r_book_title)
+
+        outfolder = state.get("minedown_setting_src", "./out/")
+        backup_dir = os.path.join(outfolder, "list", r_book_title)
+        if os.path.exists(backup_dir):
+            open_folder(backup_dir)
+        else:
+            QMessageBox.information(
+                self,
+                "알림",
+                f"백업 폴더가 아직 생성되지 않았습니다.\n경로: {backup_dir}"
+            )

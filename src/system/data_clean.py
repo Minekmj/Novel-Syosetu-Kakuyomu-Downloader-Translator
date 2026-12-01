@@ -63,6 +63,7 @@ def data_clean(data: dict):
     d.get_data("theme", "LAVENDER")
     d.get_data("change_no_mark", False)
     d.get_data("RAW_TEXT", False)
+    d.get_data("USE_RUBY", False)
     d.get_data("AI_PROMPT", "")
     d.get_data("origin_name", False)
     d.get_data("CENSOR_ADVANCED", False)
