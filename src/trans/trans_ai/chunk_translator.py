@@ -67,9 +67,9 @@ def _build_chunk_system_prompt(current_chunk, masked_chunk, raw, expected_img_co
         system_prompt += f"\n{CENSOR_PROMPT_RULE}\n"
 
     if config.CUSTOM_AI_PROMPT != '':
-        system_prompt += f"""[사용자 지정 추가 지침]
+        system_prompt += f"""\n\n[사용자 지정 추가 지침]
 {config.CUSTOM_AI_PROMPT}
-[end]
+[end]\n\n
 """
 
     if dicts:
