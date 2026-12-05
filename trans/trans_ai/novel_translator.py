@@ -5,7 +5,8 @@ import down.down as down
 from trans.trans_ai_utils import (
     split_text_by_lines,
     detect_raw_text,
-    prepare_raw_text
+    prepare_raw_text,
+    expand_dot_ruby_tags
 )
 from . import config
 from .config import ForceStopException
@@ -403,7 +404,7 @@ async def _TransAi_Multi_async(
                     need_translate = True
 
                 if need_translate:
-                    clean_source = str(source_to_use or '').replace("%'%", '"').replace('\\\n', '\n')
+                    clean_source = expand_dot_ruby_tags(str(source_to_use or '').replace("%'%", '"').replace('\\\n', '\n'))
                     items.append(TranslationItem(
                         idx=display_idx,
                         source_text=clean_source,

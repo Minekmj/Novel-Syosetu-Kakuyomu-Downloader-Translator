@@ -15,7 +15,46 @@ import glossary.glossary_text as glossary_text
 extract_glossary = glossary_text.extract_glossary
 
 
+DOT_RUBY_CHARS = set("・•·‧●○﹅﹆丶．.･")
+
+
+def expand_dot_ruby_tags(text):
+    if not text or "<ruby" not in text:
+        return text
+
+    def _repl(m):
+        inner = m.group(1)
+        rt_matches = re.findall(r"<rt>(.*?)</rt>", inner, flags=re.DOTALL)
+        if len(rt_matches) != 1:
+            return m.group(0)
+
+        rt_text = rt_matches[0]
+        rt_stripped = re.sub(r"\s+", "", rt_text)
+        if not rt_stripped or len(set(rt_stripped)) != 1 or rt_stripped[0] not in DOT_RUBY_CHARS:
+            return m.group(0)
+
+        base_text = re.sub(r"<rp>.*?</rp>", "", inner, flags=re.DOTALL)
+        base_text = re.sub(r"<rt>.*?</rt>", "", base_text, flags=re.DOTALL)
+        base_text = re.sub(r"</?rb>", "", base_text)
+        if not base_text:
+            return m.group(0)
+
+        non_space_len = sum(1 for ch in base_text if not ch.isspace())
+        if non_space_len == 0:
+            return m.group(0)
+
+        if len(rt_stripped) == 1 and non_space_len != 1:
+            return m.group(0)
+
+        dot_char = rt_stripped[0]
+        expanded = "".join(ch if ch.isspace() else f"{ch}<rt>{dot_char}</rt>" for ch in base_text)
+        return f"<ruby>{expanded}</ruby>"
+
+    return re.sub(r"<ruby(?:\s[^>]*)?>(.*?)</ruby>", _repl, text, flags=re.DOTALL)
+
+
 def split_text_by_lines(text, max_chars=5000):
+    text = expand_dot_ruby_tags(text)
     lines = text.splitlines(keepends=True)
     chunks = []
     current_chunk = []
@@ -279,31 +318,58 @@ def build_dynamic_glossary(chunk, dictionary, max_chars=GLOSSARY_MAX_CHARS):
 def ruby_to_trans_format(text):
     if not text or "<ruby" not in text:
         return text
+    text = expand_dot_ruby_tags(text)
     def _repl(m):
         inner = m.group(1)
-        rt_match = re.search(r"<rt>(.*?)</rt>", inner, flags=re.DOTALL)
-        if not rt_match:
+        rt_matches = re.findall(r"<rt>(.*?)</rt>", inner, flags=re.DOTALL)
+        if not rt_matches:
             return re.sub(r"</?(?:rp|rb)>", "", inner)
-        rt_text = rt_match.group(1)
-        base_text = re.sub(r"<rp>.*?</rp>", "", inner, flags=re.DOTALL)
-        base_text = re.sub(r"<rt>.*?</rt>", "", base_text, flags=re.DOTALL)
-        base_text = re.sub(r"</?rb>", "", base_text)
-        return f"<rp>{base_text}<rt>{rt_text}</rt></ruby>"
-    return re.sub(r"<ruby>(.*?)</ruby>", _repl, text, flags=re.DOTALL)
+        if len(rt_matches) == 1:
+            rt_text = rt_matches[0]
+            base_text = re.sub(r"<rp>.*?</rp>", "", inner, flags=re.DOTALL)
+            base_text = re.sub(r"<rt>.*?</rt>", "", base_text, flags=re.DOTALL)
+            base_text = re.sub(r"</?rb>", "", base_text)
+            return f"<rp>{base_text}<rt>{rt_text}</rt></ruby>"
+        cleaned_inner = re.sub(r"<rp>.*?</rp>", "", inner, flags=re.DOTALL)
+        cleaned_inner = re.sub(r"</?rb>", "", cleaned_inner)
+        return f"<rp>{cleaned_inner}</ruby>"
+    return re.sub(r"<ruby(?:\s[^>]*)?>(.*?)</ruby>", _repl, text, flags=re.DOTALL)
 
 
 def trans_format_to_ruby(text):
     if not text:
         return text
+
+    def _restore_rp_ruby(m):
+        inner = m.group(1)
+        rt_matches = re.findall(r"<rt>(.*?)</rt>", inner, flags=re.DOTALL)
+        if len(rt_matches) == 1:
+            rt_text = rt_matches[0]
+            base_text = re.sub(r"<rt>.*?</rt>", "", inner, flags=re.DOTALL)
+            return f"<ruby>{base_text}<rp>(</rp><rt>{rt_text}</rt><rp>)</rp></ruby>"
+        return f"<ruby>{inner}</ruby>"
+
     text = re.sub(
-        r"<rp>((?:(?!</rp>|</ruby>).)*?)<rt>(.*?)</rt></ruby>",
-        r"<ruby>\1<rp>(</rp><rt>\2</rt><rp>)</rp></ruby>",
+        r"<rp>((?:(?!</rp>|<ruby>|</ruby>).)*?<rt>.*?)</ruby>",
+        _restore_rp_ruby,
         text,
         flags=re.DOTALL
     )
+
+    def _normalize_ruby(m):
+        inner = m.group(1)
+        if "<rp>" in inner:
+            return m.group(0)
+        rt_matches = re.findall(r"<rt>(.*?)</rt>", inner, flags=re.DOTALL)
+        if len(rt_matches) == 1:
+            rt_text = rt_matches[0]
+            base_text = re.sub(r"<rt>.*?</rt>", "", inner, flags=re.DOTALL)
+            return f"<ruby>{base_text}<rp>(</rp><rt>{rt_text}</rt><rp>)</rp></ruby>"
+        return m.group(0)
+
     text = re.sub(
-        r"<ruby>((?:(?!</ruby>).)*?)<rt>(.*?)</rt></ruby>",
-        lambda m: m.group(0) if "<rp>" in m.group(1) else f"<ruby>{m.group(1)}<rp>(</rp><rt>{m.group(2)}</rt><rp>)</rp></ruby>",
+        r"<ruby>((?:(?!</ruby>).)*?)</ruby>",
+        _normalize_ruby,
         text,
         flags=re.DOTALL
     )

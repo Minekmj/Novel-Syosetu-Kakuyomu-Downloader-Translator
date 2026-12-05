@@ -129,28 +129,65 @@ def create_epub_from_merged_txt(input_txt_path="", base_dir=".", txt_value="", R
             src_img_dir = os.path.join("out", "img")
         used_images = set()
 
+        DOT_RUBY_CHARS = set("・•·‧●○﹅﹆丶．.･")
+
+        def expand_dot_ruby_tags(text):
+            if not text or "<ruby" not in text:
+                return text
+            def _repl_dot(m):
+                inner = m.group(1)
+                rt_matches = re.findall(r"<rt>(.*?)</rt>", inner, flags=re.DOTALL)
+                if len(rt_matches) != 1:
+                    return m.group(0)
+                rt_text = rt_matches[0]
+                rt_stripped = re.sub(r"\s+", "", rt_text)
+                if not rt_stripped or len(set(rt_stripped)) != 1 or rt_stripped[0] not in DOT_RUBY_CHARS:
+                    return m.group(0)
+                base_text = re.sub(r"<rp>.*?</rp>", "", inner, flags=re.DOTALL)
+                base_text = re.sub(r"<rt>.*?</rt>", "", base_text, flags=re.DOTALL)
+                base_text = re.sub(r"</?rb>", "", base_text)
+                non_space_len = sum(1 for ch in base_text if not ch.isspace())
+                if non_space_len == 0 or (len(rt_stripped) == 1 and non_space_len != 1):
+                    return m.group(0)
+                dot_char = rt_stripped[0]
+                expanded = "".join(ch if ch.isspace() else f"{ch}<rt>{dot_char}</rt>" for ch in base_text)
+                return f"<ruby>{expanded}</ruby>"
+            return re.sub(r"<ruby(?:\s[^>]*)?>(.*?)</ruby>", _repl_dot, text, flags=re.DOTALL)
+
         def protect_ruby_tags(text):
             if "<ruby" not in text:
                 return text, {}
+            text = expand_dot_ruby_tags(text)
             ruby_map = {}
             idx = 0
             def _repl(m):
                 nonlocal idx
                 inner = m.group(1)
-                rt_match = re.search(r"<rt>(.*?)</rt>", inner, flags=re.DOTALL)
-                if rt_match:
-                    rt_val = html.escape(rt_match.group(1))
+                rt_matches = re.findall(r"<rt>(.*?)</rt>", inner, flags=re.DOTALL)
+                if len(rt_matches) == 1:
+                    rt_val = html.escape(rt_matches[0])
                     base_val = re.sub(r"<rp>.*?</rp>", "", inner, flags=re.DOTALL)
                     base_val = re.sub(r"<rt>.*?</rt>", "", base_val, flags=re.DOTALL)
                     base_val = html.escape(re.sub(r"</?rb>", "", base_val))
                     canonical = f"<ruby>{base_val}<rp>(</rp><rt>{rt_val}</rt><rp>)</rp></ruby>"
+                elif len(rt_matches) > 1:
+                    cleaned_inner = re.sub(r"<rp>.*?</rp>", "", inner, flags=re.DOTALL)
+                    cleaned_inner = re.sub(r"</?rb>", "", cleaned_inner)
+                    parts = []
+                    pos = 0
+                    for rtm in re.finditer(r"<rt>(.*?)</rt>", cleaned_inner, flags=re.DOTALL):
+                        parts.append(html.escape(cleaned_inner[pos:rtm.start()]))
+                        parts.append(f"<rt>{html.escape(rtm.group(1))}</rt>")
+                        pos = rtm.end()
+                    parts.append(html.escape(cleaned_inner[pos:]))
+                    canonical = f"<ruby>{''.join(parts)}</ruby>"
                 else:
                     canonical = html.escape(re.sub(r"<[^>]+>", "", inner))
                 token = f"__EPUB_RUBY_{idx}__"
                 idx += 1
                 ruby_map[token] = canonical
                 return token
-            protected = re.sub(r"<ruby>(.*?)</ruby>", _repl, text, flags=re.DOTALL)
+            protected = re.sub(r"<ruby(?:\s[^>]*)?>(.*?)</ruby>", _repl, text, flags=re.DOTALL)
             return protected, ruby_map
 
         def restore_ruby_tags(text, ruby_map):
@@ -333,7 +370,7 @@ def create_epub_from_merged_txt(input_txt_path="", base_dir=".", txt_value="", R
                 raw_body_lines = lines[1:]
                 first_body_line = raw_body_lines[0] if raw_body_lines else ""
                 if first_body_line.startswith("<p") or first_body_line.startswith("<div"):
-                    paragraphs = "\n".join(raw_body_lines)
+                    paragraphs = expand_dot_ruby_tags("\n".join(raw_body_lines))
                 else:
                     merged_body_lines = raw_body_lines
                     breaks = (
