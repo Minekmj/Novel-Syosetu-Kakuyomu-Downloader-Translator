@@ -1,2 +1,2 @@
-import src.system.load as load
+import load as load
 load.main()
