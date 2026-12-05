@@ -1,18 +1,10 @@
 import argparse
-import hashlib
-import json
 import os
 import shutil
-import subprocess
 import sys
 import threading
 import tkinter as tk
 from tkinter import ttk
-import urllib.request
-from PIL import Image, ImageDraw, ImageTk
-
-from system.config import *
-from system.load_save import load_data, save_data
 
 GITHUB_RELEASE_URL = "https://api.github.com/repos/Minekmj/Novel-Syosetu-Kakuyomu-Downloader-Translator/releases/latest"
 TARGET_EXE = "MineDownloader.exe"
@@ -80,6 +72,8 @@ def enable_window_drag(window, widgets=None):
 
 
 def draw_rounded_rect(canvas, x1, y1, x2, y2, radius=14, fill="", outline=""):
+    from PIL import Image, ImageDraw, ImageTk
+    
     w, h = max(1, int(x2 - x1)), max(1, int(y2 - y1))
     scale = 4
     transparent_rgb = (1, 1, 1)
@@ -199,6 +193,8 @@ def show_update_dialog(root, release):
 
 def check_internet_async(root, callback):
     def worker():
+        import urllib.request
+
         connected = False
         try:
             req = urllib.request.Request("https://www.google.com/generate_204", headers={"User-Agent": "Mozilla/5.0"})
@@ -213,6 +209,9 @@ def check_internet_async(root, callback):
 
 def get_latest_release_async(root, callback):
     def worker():
+        import json
+        import urllib.request
+
         try:
             req = urllib.request.Request(GITHUB_RELEASE_URL, headers={"Accept": "application/vnd.github+json", "User-Agent": "Novel-Downloader-App"})
             with urllib.request.urlopen(req, timeout=6) as response:
@@ -255,6 +254,9 @@ def download_update(root, sub_label, asset, callback):
     update_status(root, sub_label, "새로운 패키지 다운로드 준비 중...")
 
     def worker():
+        import hashlib
+        import urllib.request
+
         try:
             req = urllib.request.Request(download_url, headers={"User-Agent": "Mozilla/5.0"})
             sha256 = hashlib.sha256()
@@ -370,11 +372,51 @@ def resource_path(relative_path):
     return os.path.join(base, relative_path)
 
 
+def migrate_legacy_data():
+    old_file = os.path.join(os.getcwd(), TARGET_EXE + ".old")
+    if os.path.exists(old_file):
+        try:
+            os.remove(old_file)
+        except Exception:
+            pass
+
+    from system.config import DATA_FOLDER, DB_FILE_TRANS, DB_FILE_WORKED, USER_SESSION_SRC, USER_TAGS_SRC
+    from system.load_save import load_data, save_data
+
+    if not os.path.exists(DATA_FOLDER):
+        os.mkdir(DATA_FOLDER)
+        if os.path.exists("./data.json"):
+            save_data(load_data("./data.json"))
+            os.remove("./data.json")
+
+        for src, dst in [
+            ("./session_info.json", USER_SESSION_SRC),
+            ("./tag_user.json", USER_TAGS_SRC),
+            ("./trans.db", DB_FILE_TRANS),
+            ("./workdatacache.db", DB_FILE_WORKED),
+        ]:
+            if os.path.exists(src):
+                shutil.move(src, dst)
+
+
 def start_main_app(root, sub_label, pre_file):
+    main_holder = {}
+    preload_thread = None
+
+    def preload_main():
+        import main.main as main
+        main_holder["main"] = main
+
+    if not pre_file:
+        preload_thread = threading.Thread(target=preload_main, daemon=True)
+        preload_thread.start()
+
     def background_task():
         update_status(root, sub_label, "메인 모듈을 준비하는 중...")
 
         if pre_file:
+            import subprocess
+
             abs_path = os.path.abspath(pre_file)
             if os.path.exists(abs_path):
                 if os.path.splitext(abs_path)[1].lower() in [".bat", ".cmd"]:
@@ -390,7 +432,11 @@ def start_main_app(root, sub_label, pre_file):
                 return
 
         update_status(root, sub_label, "메인 프로그램을 로딩하는 중...")
-        import main.main as main
+        if preload_thread is not None:
+            preload_thread.join()
+            main = main_holder["main"]
+        else:
+            import main.main as main
 
         def run_main():
             main.main(root.withdraw)
@@ -401,7 +447,15 @@ def start_main_app(root, sub_label, pre_file):
 
         root.after(0, run_main)
 
-    check_and_update(root, sub_label, lambda success: threading.Thread(target=background_task, daemon=True).start() if success else None)
+    def after_init():
+        check_and_update(
+            root,
+            sub_label,
+            lambda success: threading.Thread(target=background_task, daemon=True).start() if success else None,
+        )
+
+    migrate_legacy_data()
+    after_init()
 
 
 def create_splash(pre_file=None):
@@ -425,6 +479,7 @@ def create_splash(pre_file=None):
     icon_label = None
     if os.path.exists(icon_path):
         try:
+            from PIL import Image, ImageTk
             img = Image.open(icon_path).convert("RGBA")
             img.thumbnail((48, 48), Image.Resampling.LANCZOS)
             photo = ImageTk.PhotoImage(img)
@@ -456,18 +511,13 @@ def create_splash(pre_file=None):
 
     enable_window_drag(root, [canvas, main_frame, top_bar, title_label, sub_label, progress_frame, progress, version_label, icon_label])
     root.protocol("WM_DELETE_WINDOW", root.destroy)
-    root.after(100, lambda: start_main_app(root, sub_label, pre_file))
+    root.update_idletasks()
+    root.update()
+    root.after(10, lambda: start_main_app(root, sub_label, pre_file))
     root.mainloop()
 
 
 def main():
-    old_file = os.path.join(os.getcwd(), TARGET_EXE + ".old")
-    if os.path.exists(old_file):
-        try:
-            os.remove(old_file)
-        except Exception:
-            pass
-
     parser = argparse.ArgumentParser(description="Splash Screen Loader")
     parser.add_argument("-f", "--file", type=str, help="실행할 절대경로 배치 파일", default=None)
     args = parser.parse_args()
