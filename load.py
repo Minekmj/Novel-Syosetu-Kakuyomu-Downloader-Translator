@@ -81,13 +81,31 @@ def enable_window_drag(window, widgets=None):
 
 def draw_rounded_rect(canvas, x1, y1, x2, y2, radius=14, fill="", outline=""):
     w, h = max(1, int(x2 - x1)), max(1, int(y2 - y1))
-    scale = 2
-    image = Image.new("RGB", (w * scale, h * scale), (1, 1, 1))
-    draw = ImageDraw.Draw(image)
-    draw.rounded_rectangle((0, 0, w * scale - 1, h * scale - 1), radius=radius * scale, fill=fill or None, outline=outline or None, width=scale)
-    image = image.resize((w, h), Image.Resampling.LANCZOS)
+    scale = 4
+    transparent_rgb = (1, 1, 1)
 
-    photo = ImageTk.PhotoImage(image)
+    image = Image.new("RGBA", (w * scale, h * scale), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(image)
+    draw.rounded_rectangle(
+        (0, 0, w * scale - 1, h * scale - 1),
+        radius=radius * scale,
+        fill=fill or None,
+        outline=outline or None,
+        width=scale,
+    )
+    image = image.resize((w, h), Image.Resampling.BILINEAR)
+
+    base_color = outline or fill or "#263238"
+    opaque = Image.new("RGB", (w, h), base_color)
+    opaque.paste(image, (0, 0), image)
+
+    alpha = image.getchannel("A")
+    hard_mask = alpha.point(lambda p: 255 if p >= 128 else 0)
+
+    result = Image.new("RGB", (w, h), transparent_rgb)
+    result.paste(opaque, (0, 0), hard_mask)
+
+    photo = ImageTk.PhotoImage(result)
     canvas._rounded_images = [photo]
     return canvas.create_image(x1, y1, image=photo, anchor="nw")
 
@@ -449,21 +467,6 @@ def main():
             os.remove(old_file)
         except Exception:
             pass
-
-    if not os.path.exists(DATA_FOLDER):
-        os.mkdir(DATA_FOLDER)
-        if os.path.exists("./data.json"):
-            save_data(load_data("./data.json"))
-            os.remove("./data.json")
-
-        for src, dst in [
-            ("./session_info.json", USER_SESSION_SRC),
-            ("./tag_user.json", USER_TAGS_SRC),
-            ("./trans.db", DB_FILE_TRANS),
-            ("./workdatacache.db", DB_FILE_WORKED),
-        ]:
-            if os.path.exists(src):
-                shutil.move(src, dst)
 
     parser = argparse.ArgumentParser(description="Splash Screen Loader")
     parser.add_argument("-f", "--file", type=str, help="실행할 절대경로 배치 파일", default=None)
