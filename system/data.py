@@ -76,6 +76,15 @@ def get_item_background_color(item, MINIMAL_DARK_THEME):
     data = th[th.find(item):]
     return re.search(r'background-color\s*:\s*([^;]+);', data).group(1).strip()
 
+def get_now_back_color(item):
+    global MINIMAL_DARK_THEME
+    rest()
+    th = str(MINIMAL_DARK_THEME)
+    data = th[th.find(item):]
+    match = re.search(r'background-color\s*:\s*([^;]+);', data)
+    if match:
+        return match.group(1).strip()
+    return None
 
 def change_item_background_color(item, MINIMAL_DARK_THEME, new_color):
     th = str(MINIMAL_DARK_THEME)

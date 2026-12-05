@@ -7,6 +7,26 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QFontDatabase
 
+from system.data import get_now_back_color
+from system.theme_tools import color_blend
+
+UI_COLORS = {
+    "scroll_bg": "#1a1a1a",
+    "page_bg": "#F8F6F1",
+    "page_border": "#d4cebe",
+    "text_primary": "#111111",
+    "text_separator": "#888888",
+    "panel_text": "black",
+    "tool_btn_bg": "#3c3f41",
+    "tool_btn_text": "#fff",
+    "tool_btn_border": "#555",
+    "tool_btn_checked_bg": "",
+    "tool_btn_checked_border": "",
+    "element_accent_border": "",
+    "element_hover_bg": "",
+    "element_checked_bg": "",
+}
+
 DEFAULT_EPUB_DATA = {
     "global": {
         "font": "Malgun Gothic"
@@ -126,7 +146,11 @@ class SubtitleElement(QWidget):
         self.preview_btn.clicked.connect(self.on_btn_click)
         layout.addWidget(self.preview_btn)
         self.panel = QWidget(self)
-        self.panel.setStyleSheet("QWidget { border: None; } QToolButton { background-color: #3c3f41; color: #fff; border: 1px solid #555; border-radius: 3px; padding: 3px 7px; } QToolButton:checked { background-color: #007acc; border-color: #0098ff; }")
+        self.panel.setStyleSheet(
+            f"QWidget {{ border: None; }} "
+            f"QToolButton {{ background-color: {UI_COLORS['tool_btn_bg']}; color: {UI_COLORS['tool_btn_text']}; border: 1px solid {UI_COLORS['tool_btn_border']}; border-radius: 3px; padding: 3px 7px; }} "
+            f"QToolButton:checked {{ background-color: {UI_COLORS['tool_btn_checked_bg']}; border-color: {UI_COLORS['tool_btn_checked_border']}; }}"
+        )
         panel_layout = QHBoxLayout(self.panel)
         panel_layout.setContentsMargins(8, 6, 8, 6)
         panel_layout.setSpacing(6)
@@ -195,7 +219,11 @@ class SubtitleElement(QWidget):
         bold = "bold" if self.config.get("bold") else "normal"
         italic = "italic" if self.config.get("italic") else "normal"
         align = self.config.get("align", "center")
-        self.preview_btn.setStyleSheet(f"QPushButton {{ border: 1px dashed transparent; border-radius: 4px; background: transparent; color: #111111; font-size: {size_px}px; font-weight: {bold}; font-style: {italic}; font-family: '{inherited_font}'; text-align: {align}; padding: 8px 4px; }} QPushButton:hover {{ border: 1px dashed #007acc; background: rgba(0, 122, 204, 0.08); }} QPushButton:checked {{ border: 1px solid #007acc; background: rgba(0, 122, 204, 0.12); }}")
+        self.preview_btn.setStyleSheet(
+            f"QPushButton {{ border: 1px dashed transparent; border-radius: 4px; background: transparent; color: {UI_COLORS['text_primary']}; font-size: {size_px}px; font-weight: {bold}; font-style: {italic}; font-family: '{inherited_font}'; text-align: {align}; padding: 8px 4px; }} "
+            f"QPushButton:hover {{ border: 1px dashed {UI_COLORS['element_accent_border']}; background: {UI_COLORS['element_hover_bg']}; }} "
+            f"QPushButton:checked {{ border: 1px solid {UI_COLORS['element_accent_border']}; background: {UI_COLORS['element_checked_bg']}; }}"
+        )
 
 class BodyBreakElement(QWidget):
     changed = Signal()
@@ -215,7 +243,7 @@ class BodyBreakElement(QWidget):
         self.preview_btn.clicked.connect(self.on_btn_click)
         layout.addWidget(self.preview_btn)
         self.panel = QWidget(self)
-        self.panel.setStyleSheet("QWidget { border: None; border-radius: 4px; color:black; }")
+        self.panel.setStyleSheet(f"QWidget {{ border: None; border-radius: 4px; color: {UI_COLORS['panel_text']}; }}")
         panel_layout = QHBoxLayout(self.panel)
         panel_layout.setContentsMargins(8, 6, 8, 6)
         panel_layout.setSpacing(6)
@@ -244,7 +272,11 @@ class BodyBreakElement(QWidget):
         self.spacing_chk.setChecked(self.config.get(self.key, True))
         self.spacing_chk.blockSignals(False)
         mt = "16px" if self.spacing else "1px"
-        self.preview_btn.setStyleSheet(f"QPushButton {{ border: 1px dashed transparent; border-radius: 3px; background: transparent; color: #111111; font-size: 13px; font-family: '{inherited_font}'; text-align: left; margin-top: {mt}; padding: 3px 4px; line-height: 1.5; }} QPushButton:hover {{ border: 1px dashed #007acc; background: rgba(0, 122, 204, 0.08); }} QPushButton:checked {{ border: 1px solid #007acc; background: rgba(0, 122, 204, 0.12); }}")
+        self.preview_btn.setStyleSheet(
+            f"QPushButton {{ border: 1px dashed transparent; border-radius: 3px; background: transparent; color: {UI_COLORS['text_primary']}; font-size: 13px; font-family: '{inherited_font}'; text-align: left; margin-top: {mt}; padding: 3px 4px; line-height: 1.5; }} "
+            f"QPushButton:hover {{ border: 1px dashed {UI_COLORS['element_accent_border']}; background: {UI_COLORS['element_hover_bg']}; }} "
+            f"QPushButton:checked {{ border: 1px solid {UI_COLORS['element_accent_border']}; background: {UI_COLORS['element_checked_bg']}; }}"
+        )
 
 class SeparatorElement(QWidget):
     changed = Signal()
@@ -261,7 +293,7 @@ class SeparatorElement(QWidget):
         self.preview_btn.clicked.connect(self.on_btn_click)
         layout.addWidget(self.preview_btn)
         self.panel = QWidget(self)
-        self.panel.setStyleSheet("QWidget { border: None; border-radius: 4px; color:black; }")
+        self.panel.setStyleSheet(f"QWidget {{ border: None; border-radius: 4px; color: {UI_COLORS['panel_text']}; }}")
         panel_layout = QHBoxLayout(self.panel)
         panel_layout.setContentsMargins(8, 6, 8, 6)
         panel_layout.setSpacing(6)
@@ -291,10 +323,25 @@ class SeparatorElement(QWidget):
     def update_view(self, inherited_font="serif"):
         align = "center" if self.config.get("center") else "left"
         pad = "18px 0" if self.config.get("spacing") else "2px 0"
-        self.preview_btn.setStyleSheet(f"QPushButton {{ border: 1px dashed transparent; border-radius: 3px; background: transparent; color: #888888; font-size: 12px; font-family: '{inherited_font}'; text-align: {align}; padding: {pad}; }} QPushButton:hover {{ border: 1px dashed #007acc; background: rgba(0, 122, 204, 0.08); }} QPushButton:checked {{ border: 1px solid #007acc; background: rgba(0, 122, 204, 0.12); }}")
+        self.preview_btn.setStyleSheet(
+            f"QPushButton {{ border: 1px dashed transparent; border-radius: 3px; background: transparent; color: {UI_COLORS['text_separator']}; font-size: 12px; font-family: '{inherited_font}'; text-align: {align}; padding: {pad}; }} "
+            f"QPushButton:hover {{ border: 1px dashed {UI_COLORS['element_accent_border']}; background: {UI_COLORS['element_hover_bg']}; }} "
+            f"QPushButton:checked {{ border: 1px solid {UI_COLORS['element_accent_border']}; background: {UI_COLORS['element_checked_bg']}; }}"
+        )
 
 class EpubSettingsDialog(QDialog):
     def __init__(self, epub_data, parent=None):
+        color = get_now_back_color("QPushButton#primaryBtn")
+        UI_COLORS["tool_btn_checked_bg"] = color
+        UI_COLORS["tool_btn_checked_border"] = color
+        UI_COLORS["element_accent_border"] = color
+        
+        color = re.findall(r"#[0-9A-Fa-f]{6}", color)[0]
+        color = color_blend(color, UI_COLORS["page_bg"], 0.5)
+        
+        UI_COLORS["element_hover_bg"] = color
+        UI_COLORS["element_checked_bg"] = color
+
         super().__init__(parent)
         self.setWindowTitle("EPUB 본문 설정")
         self.resize(580, 780)
@@ -322,7 +369,7 @@ class EpubSettingsDialog(QDialog):
         scroll = QScrollArea(self)
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.NoFrame)
-        scroll.setStyleSheet("QScrollArea { background-color: #1a1a1a; }")
+        scroll.setStyleSheet(f"QScrollArea {{ background-color: {UI_COLORS['scroll_bg']}; }}")
         page_wrapper = QWidget()
         page_wrapper.setStyleSheet("background: transparent;")
         pw_layout = QVBoxLayout(page_wrapper)
@@ -331,7 +378,7 @@ class EpubSettingsDialog(QDialog):
         self.page = QFrame()
         self.page.setFixedWidth(450)
         self.page.setMinimumHeight(680)
-        self.page.setStyleSheet("QFrame { background-color: #F8F6F1; border-radius: 4px; border: 1px solid #d4cebe; }")
+        self.page.setStyleSheet(f"QFrame {{ background-color: {UI_COLORS['page_bg']}; border-radius: 4px; border: 1px solid {UI_COLORS['page_border']}; }}")
         self.page_layout = QVBoxLayout(self.page)
         self.page_layout.setContentsMargins(26, 30, 26, 30)
         self.page_layout.setSpacing(1)
@@ -367,12 +414,10 @@ class EpubSettingsDialog(QDialog):
         self.sep_el.opened.connect(self.on_element_opened)
         self.page_layout.addWidget(self.sep_el)
         self.all_elements.append(self.sep_el)
-        
         self.bottom_label = QPushButton("그렇게 또 하나의 이야기가 조용히 막을 내렸다.", self.page)
         self.bottom_label.setFocusPolicy(Qt.NoFocus)
         self.bottom_label.setAttribute(Qt.WA_TransparentForMouseEvents, True)
         self.page_layout.addWidget(self.bottom_label)
-        
         self.page_layout.addStretch()
         pw_layout.addWidget(self.page)
         scroll.setWidget(page_wrapper)
@@ -408,13 +453,12 @@ class EpubSettingsDialog(QDialog):
             el.set_spacing(breaks[i])
             el.update_view(f)
         self.sep_el.update_view(f)
-        
         self.bottom_label.setStyleSheet(
             f"QPushButton {{ "
             f"border: 1px dashed transparent; "
             f"border-radius: 3px; "
             f"background: transparent; "
-            f"color: #111111; "
+            f"color: {UI_COLORS['text_primary']}; "
             f"font-size: 13px; "
             f"font-family: '{f}'; "
             f"text-align: left; "
