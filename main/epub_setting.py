@@ -8,7 +8,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QFontDatabase
 
 from system.data import get_now_back_color
-from system.theme_tools import color_blend
+from theme.theme_tools import color_blend
 
 UI_COLORS = {
     "scroll_bg": "#1a1a1a",

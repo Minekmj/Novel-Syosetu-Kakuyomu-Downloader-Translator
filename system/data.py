@@ -6,7 +6,7 @@ import subprocess
 
 from PySide6.QtGui import QColor
 
-import system.theme as theme
+import theme.theme as theme
 from system.load_save import load_data, save_data
 from system.src import get_resource_path
 
@@ -68,7 +68,7 @@ def rest():
 
 
 def return_theme():
-    return getattr(theme, f"COLORS_{THEME_NAME.replace(' ', '_')}", "#000000")
+    return theme.THEME_COLORS.get(THEME_NAME, "#000000")
 
 
 def get_item_background_color(item, MINIMAL_DARK_THEME):
