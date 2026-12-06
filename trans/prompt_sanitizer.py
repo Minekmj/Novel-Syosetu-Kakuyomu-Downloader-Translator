@@ -6,10 +6,7 @@ from ahocorasick_rs import AhoCorasick, MatchKind
 from google.genai import types
 from trans.trans import Translator
 
-try:
-    from system.src import get_resource_path
-except ImportError:
-    def get_resource_path(*p): return p
+from system.src import get_resource_path
 
 
 class FastPromptSanitizer:

@@ -105,6 +105,7 @@ def data_clean(data: dict):
 
     d.set_src(DATA_FILE_DICT)
     d.get_data("dictionary", {})
+    d.get_data("global_dictionary", {})
 
     api_val = data.get("api", "")
     api_keys_val = data.get("api_keys", [])

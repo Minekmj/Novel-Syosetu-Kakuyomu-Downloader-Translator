@@ -31,8 +31,20 @@ class KakuyomuSite(BaseSite):
                 return novel_code
 
             soup = BeautifulSoup(res.text, "html.parser")
-            full_title = soup.title.string if soup.title else ""
-            book_title = re.sub(r'（.+） - カクヨム$', '', full_title).strip()
+            book_title = ""
+            next_data_script = soup.find("script", id="__NEXT_DATA__")
+            if next_data_script and next_data_script.string:
+                try:
+                    data = json.loads(next_data_script.string)
+                    apollo_state = data.get("props", {}).get("pageProps", {}).get("__APOLLO_STATE__", {})
+                    work_obj = apollo_state.get(f"Work:{novel_code}")
+                    if isinstance(work_obj, dict) and work_obj.get("title"):
+                        book_title = str(work_obj["title"]).strip()
+                except Exception:
+                    pass
+            if not book_title:
+                full_title = soup.title.string if soup.title else ""
+                book_title = re.sub(r'（[^（）]*）\s*-\s*カクヨム$', '', full_title).strip()
             return book_title or novel_code
         except Exception:
             return None
@@ -50,7 +62,7 @@ class KakuyomuSite(BaseSite):
         html_text = res.text
         soup = BeautifulSoup(html_text, "html.parser")
         full_title = soup.title.string if soup.title else ""
-        book_title = re.sub(r'（.+） - カクヨム$', '', full_title).strip()
+        book_title = re.sub(r'（[^（）]*）\s*-\s*カクヨム$', '', full_title).strip()
 
         episodes = []
         next_data_script = soup.find("script", id="__NEXT_DATA__")
@@ -58,6 +70,9 @@ class KakuyomuSite(BaseSite):
             try:
                 data = json.loads(next_data_script.string)
                 apollo_state = data.get("props", {}).get("pageProps", {}).get("__APOLLO_STATE__", {})
+                work_obj = apollo_state.get(f"Work:{novel_code}")
+                if isinstance(work_obj, dict) and work_obj.get("title"):
+                    book_title = str(work_obj["title"]).strip()
                 seen_ids = set()
 
                 for key, value in apollo_state.items():

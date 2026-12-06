@@ -1,6 +1,7 @@
 from find.site import NaroSearch, MidnightSearch, NocturneSearch
 from .base import BaseSite, Sites, register_site
 
+
 class NarouBaseSite(BaseSite):
     def point_text(self, value):
         return f'pt {value}'
@@ -40,9 +41,16 @@ class NarouBaseSite(BaseSite):
             ),
             'exclude_words': window.input_exclude.text().strip().split(),
             'min_chars': window.spin_min_chars.value(),
+            'max_chars': window.spin_max_chars.value(),
             'min_pt': window.spin_min_start.value(),
+            'max_pt': window.spin_max_start.value(),
+            'min_episodes': window.spin_min_episodes.value(),
+            'max_episodes': window.spin_max_episodes.value(),
             'last_published': NaroSearch.LAST_PUBLISHED_PERIODS.get(
                 window.combo_last_published.currentText()
+            ),
+            'first_published': NaroSearch.FIRST_PUBLISHED_PERIODS.get(
+                window.combo_first_published.currentText()
             ),
             'serial_status': NaroSearch.SERIAL_STATUSES.get(
                 window.combo_serial_status.currentText(), ''
@@ -55,17 +63,20 @@ class NarouBaseSite(BaseSite):
             'find_areas': window.naro_find_area_values.copy()
         }
 
+
 @register_site
 class NarouSite(NarouBaseSite):
     site = Sites.NAROU
     name = '나로우'
     search_class = NaroSearch
 
+
 @register_site
 class MidnightSite(NarouBaseSite):
     site = Sites.MIDNIGHT
     name = '미드나이트'
     search_class = MidnightSearch
+
 
 @register_site
 class NocturneSite(NarouBaseSite):

@@ -5,10 +5,12 @@ from PySide6.QtWidgets import (
 )
 from system.data import load_data, save_data
 
+
 def normalize_url(url):
     if not url:
         return ''
     return url.strip().rstrip('/')
+
 
 def ha_set_ui_main(window, layout, l, cache_key=None):
     if cache_key is None:
@@ -20,7 +22,7 @@ def ha_set_ui_main(window, layout, l, cache_key=None):
     cached_flags = saved_data.get(cache_key)
     if cached_flags and isinstance(cached_flags, dict):
         l.FLAGS_MAIN = cached_flags
-    elif not getattr(l, 'FLAGS_MAIN', None):
+    elif not l.FLAGS_MAIN:
         try:
             l.set_flag()
         except Exception:
@@ -67,7 +69,7 @@ def ha_set_ui_main(window, layout, l, cache_key=None):
                 window.combo_ha_origin.addItem(ko_name, jp_name)
         window.combo_ha_origin.blockSignals(False)
 
-    populate_origin_combo(l.FLAGS_MAIN if getattr(l, 'FLAGS_MAIN', None) else {})
+    populate_origin_combo(l.FLAGS_MAIN or {})
 
     def on_origin_combo_changed(index):
         chosen = window.combo_ha_origin.currentData() or ''

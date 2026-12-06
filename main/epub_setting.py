@@ -60,19 +60,25 @@ def merge_epub_data(user_data):
     merged = _merge(DEFAULT_EPUB_DATA, user_data.get("epub_data", user_data))
     return {"epub_data": merged}
 
+_EPUB_TRANSITION_WORDS = (
+    "어느 날", "어느날", "그날", "다음 날", "다음날", "며칠 후", "며칠 뒤",
+    "그 후", "잠시 후", "한편", "그때", "얼마 후", "얼마 뒤", "다음 순간", "그 순간"
+)
+_EPUB_CLEAN_TRANS = str.maketrans({'「': '“', '」': '”', '｢': '“', '｣': '”', '<': '〈', '>': '〉'})
+_RE_EPUB_WS = re.compile(r'\s+')
+_RE_EPUB_SEP = re.compile(r'''[^\w.\"\'\'「」『』“”‘’!?。…]{1,}''')
+
+
 def calculate_epub_breaks(lines, b_conf):
-    transition_words = (
-        "어느 날", "어느날", "그날", "다음 날", "다음날", "며칠 후", "며칠 뒤",
-        "그 후", "잠시 후", "한편", "그때", "얼마 후", "얼마 뒤", "다음 순간", "그 순간"
-    )
+    transition_words = _EPUB_TRANSITION_WORDS
     back_mark = -1
     in_dialogue = False
     in_parenthesis = False
     dialogue_context = False
     data = []
     for line in lines:
-        cleaned = line.replace('「', '“').replace('」', '”').replace("｢", "“").replace("｣", "”").replace("<", "〈").replace(">", "〉")
-        stripped = re.sub(r'\s+', '', cleaned)
+        cleaned = line.translate(_EPUB_CLEAN_TRANS)
+        stripped = _RE_EPUB_WS.sub('', cleaned)
         if not stripped:
             data.append(False)
             continue

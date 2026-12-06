@@ -469,7 +469,7 @@ class ModelPanel(QWidget):
                 return False
         elif not api_key and target_idx != int(AiTarget.OLLAMA):
             if manual:
-                is_vertex = hasattr(AiTarget, "VERTEX") and target_idx == int(getattr(AiTarget, "VERTEX"))
+                is_vertex = target_idx == int(AiTarget.VERTEX)
                 msg = 'JSON 키 파일 경로 또는 인증 정보를 먼저 입력하세요.' if is_vertex else 'API 키를 먼저 입력하세요.'
                 QMessageBox.warning(self, '알림', msg)
             return False

@@ -12,16 +12,20 @@ def normalize_site_url(url):
 
 def filter_and_sort_rows(rows, search_query, sort_mode, only_remaining, pinned_row):
     visible = []
+    rem_cache = {}
+    need_rem = only_remaining or sort_mode in (2, 3)
 
     for row in rows:
         if search_query and search_query not in row.title_text.lower():
             row.hide()
             continue
 
-        remaining = row.get_remaining_episodes()
-        if only_remaining and remaining <= 0:
-            row.hide()
-            continue
+        if need_rem:
+            remaining = row.get_remaining_episodes()
+            rem_cache[id(row)] = remaining
+            if only_remaining and remaining <= 0:
+                row.hide()
+                continue
 
         row.show()
         visible.append(row)
@@ -35,9 +39,9 @@ def filter_and_sort_rows(rows, search_query, sort_mode, only_remaining, pinned_r
     elif sort_mode == 1:
         visible.sort(key=lambda x: x.title_text, reverse=True)
     elif sort_mode == 2:
-        visible.sort(key=lambda x: x.get_remaining_episodes(), reverse=True)
+        visible.sort(key=lambda x: rem_cache[id(x)], reverse=True)
     elif sort_mode == 3:
-        visible.sort(key=lambda x: x.get_remaining_episodes())
+        visible.sort(key=lambda x: rem_cache[id(x)])
     elif sort_mode == 4:
         visible.sort(key=lambda x: x.down_time, reverse=True)
     elif sort_mode == 5:

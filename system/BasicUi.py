@@ -133,7 +133,7 @@ class ToggleSwitch(QCheckBox):
             import system.data as sys_data
             from system.theme import THEMES, THEME_DATA, THEME_LAVENDER
 
-            raw_theme = str(getattr(sys_data, "THEME_NAME", "") or sys_data.load_data().get("theme", "LAVENDER")).strip()
+            raw_theme = str(sys_data.THEME_NAME or sys_data.load_data().get("theme", "LAVENDER")).strip()
             theme_key = THEME_DATA.get(raw_theme, raw_theme)
             tdict = THEMES.get(theme_key) or THEMES.get(theme_key.upper()) or THEME_LAVENDER
 

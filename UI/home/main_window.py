@@ -127,7 +127,7 @@ class MainWindow(QMainWindow):
     def check_all_fetched(self):
         if not self.row_widgets:
             return
-        if not any(getattr(r, "is_loading", False) for r in self.row_widgets):
+        if not any(r.is_loading for r in self.row_widgets):
             self.refresh_timer.start(1000)
 
     def refresh_all_rows(self):

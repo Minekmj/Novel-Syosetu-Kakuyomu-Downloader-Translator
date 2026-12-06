@@ -1,6 +1,7 @@
 from find.site import KakuyomuSearch
 from .base import BaseSite, Sites, register_site
 
+
 @register_site
 class KakuyomuSite(BaseSite):
     site = Sites.KAKUYOMU
@@ -37,10 +38,17 @@ class KakuyomuSite(BaseSite):
             ),
             'exclude_words': window.input_exclude.text().strip().split(),
             'min_chars': window.spin_min_chars.value(),
+            'max_chars': window.spin_max_chars.value(),
             'last_published': KakuyomuSearch.LAST_PUBLISHED_PERIODS.get(
                 window.combo_last_published.currentText(), ''
             ),
+            'first_published': KakuyomuSearch.FIRST_PUBLISHED_PERIODS.get(
+                window.combo_first_published.currentText(), ''
+            ),
             'min_start': window.spin_min_start.value(),
+            'max_start': window.spin_max_start.value(),
+            'min_episodes': window.spin_min_episodes.value(),
+            'max_episodes': window.spin_max_episodes.value(),
             'serial_status': KakuyomuSearch.SERIAL_STATUSES.get(
                 window.combo_serial_status.currentText(), ''
             ),

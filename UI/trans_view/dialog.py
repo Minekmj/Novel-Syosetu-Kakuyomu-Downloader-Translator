@@ -32,6 +32,7 @@ class TranslateDialog(QDialog):
         self.file_title = ''
         self.file_entries = []
         self.current_dictionary = {}
+        self.global_dictionary = {}
         self.dictionaries_by_title = {}
         self.dict_dialogs = {}
         self.thread = None
@@ -191,6 +192,8 @@ class TranslateDialog(QDialog):
         dictionary = data.get('dictionary', {}) if isinstance(data, dict) else {}
         if not isinstance(dictionary, dict):
             dictionary = {}
+        global_dict = data.get('global_dictionary', {}) if isinstance(data, dict) else {}
+        self.global_dictionary = dict(global_dict) if isinstance(global_dict, dict) else {}
 
         self.dictionaries_by_title = {}
         unique_titles = []
@@ -323,13 +326,21 @@ class TranslateDialog(QDialog):
         ai_targets = tuple(x.get('ai_target', 0) for x in model_configs)
         is_multi = len(self.file_entries) > 1
         if is_multi:
-            dict_data = {
-                t: dict(d)
-                for t, d in self.dictionaries_by_title.items()
-            } if self.settings_panel.glossary_enabled else {}
+            if self.settings_panel.glossary_enabled:
+                dict_data = {}
+                for t, d in self.dictionaries_by_title.items():
+                    merged = dict(self.global_dictionary)
+                    merged.update(d)
+                    dict_data[t] = merged
+            else:
+                dict_data = {}
             target_arg = [{'path': e['path'], 'title': e['title']} for e in self.file_entries]
         else:
-            dict_data = dict(self.current_dictionary) if self.settings_panel.glossary_enabled else {}
+            if self.settings_panel.glossary_enabled:
+                dict_data = dict(self.global_dictionary)
+                dict_data.update(self.current_dictionary)
+            else:
+                dict_data = {}
             target_arg = self.file_path
 
         self.is_trans = True

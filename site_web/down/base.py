@@ -125,10 +125,10 @@ class BaseSite:
         raise NotImplementedError
 
     def get_concurrency_limit(self) -> int:
-        return getattr(self.base_data, "CONCURRENCY_LIMIT", 2) if self.base_data else 2
+        return self.base_data.CONCURRENCY_LIMIT if self.base_data else 2
 
     def get_delay(self) -> float:
-        return getattr(self.base_data, "DELAY", 0.3) if self.base_data else 0.3
+        return self.base_data.DELAY if self.base_data else 0.3
 
     def create_session(self):
         session = requests.Session()
@@ -162,7 +162,7 @@ class BaseSite:
         max_retries=3
     ):
         with sem:
-            use_ruby = getattr(self.base_data, "USE_RUBY", False) if self.base_data else (state.get("minedown_setting_USE_RUBY", "False") == "True")
+            use_ruby = self.base_data.USE_RUBY if self.base_data else (state.get("minedown_setting_USE_RUBY", "False") == "True")
             if EpisodeStorage.read_backup(
                 title_path, current_idx, trs_path, act_massage, total_count, progress_state, label_callback, print, use_ruby=use_ruby
             ):
@@ -192,7 +192,7 @@ class BaseSite:
                         printcall=print
                     )
 
-                    export_text = getattr(self.base_data, "EXPORT_TEXT", False) if self.base_data else False
+                    export_text = self.base_data.EXPORT_TEXT if self.base_data else False
                     body, body_raw = ContentParser.parse(content_element, export_text, use_ruby=use_ruby)
 
                     EpisodeStorage.save_episode(title_path, trs_path, current_idx, subtitle, body, body_raw, act_massage)

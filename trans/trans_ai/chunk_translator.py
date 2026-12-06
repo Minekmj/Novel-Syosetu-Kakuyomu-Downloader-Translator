@@ -111,7 +111,7 @@ async def translate_chunk_safe_async(
         dicts = {}
     if max_retries is None:
         try:
-            max_retries = max(1, min(20, int(getattr(config, 'MAX_RETRIES', 3))))
+            max_retries = max(1, min(20, int(config.MAX_RETRIES)))
         except (ValueError, TypeError):
             max_retries = 3
 
@@ -426,7 +426,7 @@ async def translate_chunk_safe_async(
         return None, 0, True
 
     try:
-        max_split_depth = max(0, min(8, int(getattr(config, 'MAX_SPLIT_DEPTH', 4))))
+        max_split_depth = max(0, min(8, int(config.MAX_SPLIT_DEPTH)))
     except (ValueError, TypeError):
         max_split_depth = 4
     if len(lines) <= 2 or depth >= max_split_depth:

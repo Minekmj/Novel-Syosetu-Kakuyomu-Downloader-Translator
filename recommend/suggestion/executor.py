@@ -24,7 +24,7 @@ class SearchExecutor:
         self.http_session.mount("http://", adapter)
         self.http_session.mount("https://", adapter)
 
-        for mod in (datas, getattr(datas, 'KakuyomuSearch', None), getattr(datas, 'NaroSearch', None), getattr(datas, 'SyosetuSearch', None)):
+        for mod in (datas, datas.KakuyomuSearch, datas.NaroSearch, datas.SyosetuSearch):
             try:
                 mod.http_session.mount("http://", adapter)
                 mod.http_session.mount("https://", adapter)

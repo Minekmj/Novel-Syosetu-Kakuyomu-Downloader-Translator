@@ -41,10 +41,10 @@ class HamelnSite(BaseSite):
         return site_str
 
     def get_concurrency_limit(self) -> int:
-        return getattr(self.base_data, "CONCURRENCY_LIMIT_H", 1) if self.base_data else 1
+        return self.base_data.CONCURRENCY_LIMIT_H if self.base_data else 1
 
     def get_delay(self) -> float:
-        return getattr(self.base_data, "DELAY_H", 2.5) if self.base_data else 2.5
+        return self.base_data.DELAY_H if self.base_data else 2.5
 
     @staticmethod
     def parse_novel_code(novel_code):

@@ -12,10 +12,7 @@ from PySide6.QtGui import QDesktopServices
 import system.v as vsc
 import main.epub_setting as ep
 import main.update as im
-try:
-    import system.data as data_iteam
-except ImportError:
-    data_iteam = None
+import system.data as data_iteam
 
 
 def export_env_settings(settings_dict):
@@ -235,14 +232,13 @@ class GeneralTab(BaseSettingsTab):
         layout.addStretch()
 
     def _refresh_theme_items(self):
-        if data_iteam:
-            data_iteam.rest()
-            items = [(k, v) for k, v in data_iteam.THEME_DATA.items()]
-            self.theme_item.set_items(items)
-            inv_map = {v: k for k, v in data_iteam.THEME_DATA.items()}
-            current_theme = inv_map.get(data_iteam.THEME_NAME, None)
-            if current_theme:
-                self.theme_item.combo.setCurrentText(current_theme)
+        data_iteam.rest()
+        items = [(k, v) for k, v in data_iteam.THEME_DATA.items()]
+        self.theme_item.set_items(items)
+        inv_map = {v: k for k, v in data_iteam.THEME_DATA.items()}
+        current_theme = inv_map.get(data_iteam.THEME_NAME, None)
+        if current_theme:
+            self.theme_item.combo.setCurrentText(current_theme)
 
     def set_data(self, data):
         self._refresh_theme_items()
@@ -457,7 +453,7 @@ class InfoTab(QWidget):
         layout.setSpacing(14)
         layout.setContentsMargins(20, 20, 20, 20)
 
-        version_str = getattr(vsc, 'V', 'Unknown')
+        version_str = vsc.V
         version_label = QLabel(f"<b>MINE DOWNLOADER</b><br>{version_str}")
         version_label.setAlignment(Qt.AlignCenter)
         layout.addWidget(version_label)

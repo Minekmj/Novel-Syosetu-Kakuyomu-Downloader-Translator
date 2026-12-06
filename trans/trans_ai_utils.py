@@ -4,10 +4,7 @@ import json
 import os
 import re
 
-try:
-    from google.genai import types
-except ImportError:
-    types = None
+from google.genai import types
 
 from trans.prom import *
 import glossary.glossary_text as glossary_text

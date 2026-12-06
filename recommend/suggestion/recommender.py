@@ -259,7 +259,7 @@ class NovelRecommender:
             PrintIo(f"[치명적 오류]: {e}\n{traceback.format_exc()}")
             return {"error": str(e), "recommended_works": []}
         finally:
-            if getattr(self.ai, "ai_target", None) == int(AiTarget.PLAYGROUND):
+            if self.ai.ai_target == int(AiTarget.PLAYGROUND):
                 try:
                     PlaygroundModel.close_session(self.ai.session_id)
                 except Exception:

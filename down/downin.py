@@ -67,7 +67,7 @@ def create_merged_txt(folder_path, output_txt_path, book_title, extract_number_f
                 out_f.write(f"{subtitle}\n")
                 out_f.write(f"{'=' * 30}\n\n")
 
-                use_ruby = getattr(base_data, "USE_RUBY", False) or (state.get("minedown_setting_USE_RUBY", "False") == "True")
+                use_ruby = base_data.USE_RUBY or (state.get("minedown_setting_USE_RUBY", "False") == "True")
                 for line in lines[1:]:
                     if line:
                         processed_text = process_text_line(line)
@@ -117,7 +117,7 @@ def create_merged_txt(folder_path, output_txt_path, book_title, extract_number_f
                 if not stripped_line:
                     continue
 
-                use_ruby = getattr(base_data, "USE_RUBY", False) or (state.get("minedown_setting_USE_RUBY", "False") == "True")
+                use_ruby = base_data.USE_RUBY or (state.get("minedown_setting_USE_RUBY", "False") == "True")
                 if use_ruby and "<ruby" in stripped_line:
                     clean_text = re.sub(r'<(?!/?(?:ruby|rp|rt)\b)[^>]+>', '', stripped_line)
                 else:

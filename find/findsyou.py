@@ -402,18 +402,42 @@ class MainWindow_Find(QDialog):
             list(search_cls.LAST_PUBLISHED_PERIODS.keys())
         )
 
+        self.combo_first_published = QComboBox()
+        first_periods = search_cls.FIRST_PUBLISHED_PERIODS or search_cls.LAST_PUBLISHED_PERIODS
+        self.combo_first_published.addItems(list(first_periods.keys()))
+
+        self.spin_min_episodes = QSpinBox()
+        self.spin_min_episodes.setRange(0, 100000)
+        self.spin_min_episodes.setSingleStep(10)
+        self.spin_min_episodes.setSuffix(' 화')
+
+        self.spin_max_episodes = QSpinBox()
+        self.spin_max_episodes.setRange(0, 100000)
+        self.spin_max_episodes.setSingleStep(10)
+        self.spin_max_episodes.setSuffix(' 화')
+
         self.spin_min_chars = QSpinBox()
         self.spin_min_chars.setRange(0, 100000000)
         self.spin_min_chars.setSingleStep(10000)
         self.spin_min_chars.setSuffix(' 자')
 
+        self.spin_max_chars = QSpinBox()
+        self.spin_max_chars.setRange(0, 100000000)
+        self.spin_max_chars.setSingleStep(10000)
+        self.spin_max_chars.setSuffix(' 자')
+
+        pt_suffix = ' ★' if self.site_config['has_star'] else ' pt'
         self.spin_min_start = QSpinBox()
         self.spin_min_start.setRange(0, 100000000)
         self.spin_min_start.setSingleStep(100)
-        self.spin_min_start.setSuffix(
-            ' ★' if self.site_config['has_star'] else ' pt'
-        )
+        self.spin_min_start.setSuffix(pt_suffix)
         self.spin_min_start.hide()
+
+        self.spin_max_start = QSpinBox()
+        self.spin_max_start.setRange(0, 100000000)
+        self.spin_max_start.setSingleStep(100)
+        self.spin_max_start.setSuffix(pt_suffix)
+        self.spin_max_start.hide()
 
         self.combo_order = QComboBox()
         self.combo_order.addItems(list(search_cls.SORT_ORDERS.keys()))
@@ -424,12 +448,41 @@ class MainWindow_Find(QDialog):
         form.addRow('연재 상태:', self.combo_serial_status)
         form.addRow('최근 갱신:', self.combo_last_published)
         form.addRow('최소 글자수:', self.spin_min_chars)
-        if not (getattr(search_cls, "NO_POINT", False)):
+        if not search_cls.NO_POINT:
             self.spin_min_start.show()
             form.addRow('최소 포인트:', self.spin_min_start)
         form.addRow('정렬:', self.combo_order)
 
         layout.addLayout(form)
+
+        self.btn_extra_options = QPushButton('▶ 추가 옵션')
+        self.btn_extra_options.setObjectName('secondaryBtn')
+        self.btn_extra_options.setCheckable(True)
+        self.btn_extra_options.setChecked(False)
+        self.btn_extra_options.setCursor(Qt.CursorShape.PointingHandCursor)
+        layout.addWidget(self.btn_extra_options)
+
+        self.extra_options_widget = QWidget()
+        self.extra_options_widget.setObjectName('tag_container')
+        extra_form = QFormLayout(self.extra_options_widget)
+        extra_form.setContentsMargins(0, 4, 0, 4)
+        extra_form.setSpacing(10)
+        extra_form.addRow('최초 개시일:', self.combo_first_published)
+        extra_form.addRow('최소 화수:', self.spin_min_episodes)
+        extra_form.addRow('최대 화수:', self.spin_max_episodes)
+        extra_form.addRow('최대 글자수:', self.spin_max_chars)
+        if not search_cls.NO_POINT:
+            self.spin_max_start.show()
+            extra_form.addRow('최대 포인트:', self.spin_max_start)
+
+        self.extra_options_widget.setVisible(False)
+
+        def _toggle_extra_options(checked):
+            self.extra_options_widget.setVisible(checked)
+            self.btn_extra_options.setText('▼ 추가 옵션' if checked else '▶ 추가 옵션')
+
+        self.btn_extra_options.toggled.connect(_toggle_extra_options)
+        layout.addWidget(self.extra_options_widget)
 
         self.site_config['ui_setup'](self, layout)
 

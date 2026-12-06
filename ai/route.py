@@ -38,14 +38,12 @@ class AiRoute(metaclass=_AiRouteMeta):
         t = cls.DEFAULT_TARGET if target is None else int(target)
         route = cls(ai_target=t, api=api_key)
         adapter = route.get_model(t)
-        if hasattr(adapter, "list_models"):
-            try:
-                models_list = adapter.list_models(api_key)
-                if models_list:
-                    if len(models_list)  > 0:
-                        return models_list
-            except Exception as e:
-                pass
+        try:
+            models_list = adapter.list_models(api_key)
+            if models_list:
+                return models_list
+        except Exception:
+            pass
         return cls.get_popular_models(t)
 
     @classmethod

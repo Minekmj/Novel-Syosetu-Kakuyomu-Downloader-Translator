@@ -1,6 +1,8 @@
 class BaseSearchSite:
-    site_id = ""
-    display_name = ""
+    site_id = ''
+    display_name = ''
+    NO_POINT = False
+    FIRST_PUBLISHED_PERIODS = {}
 
     @classmethod
     def fetch_search_results(cls, params: dict) -> dict:
@@ -16,7 +18,7 @@ class SearchRegistry:
 
     @classmethod
     def register(cls, site_class):
-        site_id = getattr(site_class, "site_id", site_class.__name__)
+        site_id = site_class.site_id or site_class.__name__
         cls._registry[site_id] = site_class
         return site_class
 

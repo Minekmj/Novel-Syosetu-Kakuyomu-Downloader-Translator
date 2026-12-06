@@ -24,7 +24,7 @@ class SyosetuSite(BaseSite):
         return site_str.strip("/").split("/")[-1]
 
     def get_delay(self) -> float:
-        return getattr(self.base_data, "DELAY", 1) if self.base_data else 1
+        return self.base_data.DELAY if self.base_data else 1
 
     def create_session(self):
         session = super().create_session()
