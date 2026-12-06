@@ -1,7 +1,7 @@
 # -*- mode: python ; coding: utf-8 -*-
 from PyInstaller.utils.hooks import collect_all
 
-datas = [('css/main.qss', 'css'), ('trans/txt/Offensive.txt', 'trans/txt'), ('trans/txt/Sexual.txt', 'trans/txt'), ('find/tag.json', 'find'), ('theme/theme.json', 'theme'), ('main.ico', '.'), ('MD/update.md', 'MD')]
+datas = [('css/main.qss', 'css'), ('theme/theme.json', 'theme'), ('trans/txt/Offensive.txt', 'trans/txt'), ('trans/txt/Sexual.txt', 'trans/txt'), ('find/tag.json', 'find'), ('main.ico', '.'), ('MD/update.md', 'MD')]
 binaries = []
 hiddenimports = []
 tmp_ret = collect_all('playground_on_python')
