@@ -3,7 +3,7 @@ from app_state import state
 import os
 from PySide6.QtWidgets import (
     QDialog, QSizePolicy, QWidget, QVBoxLayout, QHBoxLayout,
-    QLabel, QLineEdit, QPushButton, QComboBox, QCheckBox,
+    QLabel, QLineEdit, QPushButton, QComboBox, QCheckBox, QSpinBox,
     QTextEdit, QTabWidget, QGroupBox, QScrollArea, QFrame,
     QFileDialog
 )
@@ -105,6 +105,37 @@ class SettingCheckBox(BaseSettingItem):
 
     def set_value(self, value):
         self.checkbox.setChecked(bool(value) if value is not None else self.default)
+
+
+
+class SettingSpinBox(BaseSettingItem):
+    def __init__(self, key, label_text="", min_val=1, max_val=50, default=1, parent=None):
+        super().__init__(key, default)
+        self.widget = QWidget(parent)
+        self.widget.setObjectName("noback")
+
+        layout = QHBoxLayout(self.widget)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(8)
+
+        if label_text:
+            self.label = QLabel(label_text, self.widget)
+            layout.addWidget(self.label)
+
+        self.spin = QSpinBox(self.widget)
+        self.spin.setRange(min_val, max_val)
+        self.spin.setValue(default)
+        layout.addWidget(self.spin)
+        layout.addStretch()
+
+    def get_value(self):
+        return self.spin.value()
+
+    def set_value(self, value):
+        try:
+            self.spin.setValue(int(value) if value is not None else self.default)
+        except Exception:
+            self.spin.setValue(self.default)
 
 
 class SettingComboBox(BaseSettingItem):
@@ -250,7 +281,12 @@ class DownloadTab(BaseSettingsTab):
         super().__init__(parent)
         self.epub_data = ep.merge_epub_data(None)
 
-        layout = QVBoxLayout(self)
+        scroll = QScrollArea(self)
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+
+        widget = QWidget()
+        layout = QVBoxLayout(widget)
         layout.setSpacing(14)
         layout.setContentsMargins(16, 16, 16, 16)
 
@@ -284,6 +320,11 @@ class DownloadTab(BaseSettingsTab):
         )
         down_layout.addWidget(self.use_ruby_item.widget)
 
+        self.remove_dup_ruby_item = self.register_item(
+            SettingCheckBox("remove_duplicate_ruby", text="중복 루비 제거 (원문과 루비가 같으면 숨김)", default=True, parent=self)
+        )
+        down_layout.addWidget(self.remove_dup_ruby_item.widget)
+
         layout.addWidget(down_group)
 
         epub_group = QGroupBox("EPUB 설정")
@@ -298,7 +339,13 @@ class DownloadTab(BaseSettingsTab):
         epub_layout.addWidget(epub_btn)
         layout.addWidget(epub_group)
 
+
         layout.addStretch()
+
+        scroll.setWidget(widget)
+        outer_layout = QVBoxLayout(self)
+        outer_layout.setContentsMargins(0, 0, 0, 0)
+        outer_layout.addWidget(scroll)
 
     def open_epub_settings(self):
         dlg = ep.EpubSettingsDialog(self.epub_data, self)
@@ -446,6 +493,51 @@ class TranslationTab(BaseSettingsTab):
         self.censor_sub_widget.setVisible(self.censor_item.get_value())
 
 
+class SystemTab(BaseSettingsTab):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        scroll = QScrollArea(self)
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+
+        widget = QWidget()
+        layout = QVBoxLayout(widget)
+        layout.setSpacing(14)
+        layout.setContentsMargins(16, 16, 16, 16)
+
+        news_group = QGroupBox("근황")
+        news_group.setObjectName('group_box')
+        news_layout = QVBoxLayout(news_group)
+        self.author_news_max_pages_item = self.register_item(
+            SettingSpinBox("author_news_max_pages", label_text="최대 갱신 페이지:", min_val=1, max_val=50, default=1, parent=self)
+        )
+        news_layout.addWidget(self.author_news_max_pages_item.widget)
+        layout.addWidget(news_group)
+
+        sys_group = QGroupBox("시스템 동작")
+        sys_group.setObjectName('group_box')
+        sys_layout = QVBoxLayout(sys_group)
+        sys_layout.setSpacing(8)
+
+        self.independent_win_item = self.register_item(
+            SettingCheckBox("open_site_independent_window", text="사이트 독립창 열기", default=False, parent=self)
+        )
+        sys_layout.addWidget(self.independent_win_item.widget)
+
+        self.no_open_folder_item = self.register_item(
+            SettingCheckBox("no_open_folder_on_download", text="다운로드 시 폴더 열지 않기", default=False, parent=self)
+        )
+        sys_layout.addWidget(self.no_open_folder_item.widget)
+
+        layout.addWidget(sys_group)
+        layout.addStretch()
+
+        scroll.setWidget(widget)
+        outer_layout = QVBoxLayout(self)
+        outer_layout.setContentsMargins(0, 0, 0, 0)
+        outer_layout.addWidget(scroll)
+
+
 class InfoTab(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -469,7 +561,7 @@ class InfoTab(QWidget):
             if "UpdateView" == url:
                 btn.clicked.connect(lambda: im.UpdateView(self).show())
             else:
-                btn.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(url)))
+                btn.clicked.connect(lambda: data_iteam.open_external_url(url))
             return btn
 
         btn_opinion = create_link_btn("의견 보내기", "https://minekmj.github.io/Novel-Syosetu-Kakuyomu-Downloader-Translator/opinion/home.html")
@@ -515,11 +607,13 @@ class PathSettingsDialog(QDialog):
         self.general_tab = GeneralTab(self)
         self.download_tab = DownloadTab(self)
         self.translation_tab = TranslationTab(self)
+        self.system_tab = SystemTab(self)
         self.info_tab = InfoTab(self)
 
         self.tab_widget.addTab(self.general_tab, "일반")
         self.tab_widget.addTab(self.download_tab, "다운로드 / 출력")
         self.tab_widget.addTab(self.translation_tab, "번역 / 검열")
+        self.tab_widget.addTab(self.system_tab, "시스템")
         self.tab_widget.addTab(self.info_tab, "정보")
 
         bottom_layout = QHBoxLayout()
@@ -546,6 +640,7 @@ class PathSettingsDialog(QDialog):
         self.general_tab.set_data(data)
         self.download_tab.set_data(data)
         self.translation_tab.set_data(data)
+        self.system_tab.set_data(data)
         self.info_tab.set_data(data)
 
     def get_data(self):
@@ -553,6 +648,7 @@ class PathSettingsDialog(QDialog):
         result.update(self.general_tab.get_data())
         result.update(self.download_tab.get_data())
         result.update(self.translation_tab.get_data())
+        result.update(self.system_tab.get_data())
         result.update(self.info_tab.get_data())
         export_env_settings(result)
         return result

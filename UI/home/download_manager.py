@@ -3,7 +3,7 @@ from collections import deque
 from datetime import datetime
 from PySide6.QtWidgets import QMessageBox
 import down.down as down
-from system.data import open_folder, save_data, load_data
+from system.data import open_folder, save_data, load_data, should_open_folder_on_download
 import main.thread_pyqt as thread_pyqt
 from .custom_widgets import ThreadProgressBridge
 
@@ -89,8 +89,9 @@ class DownloadManager:
             if row_widget:
                 row_widget.update_download_info(end, now_time_str)
 
-            target_folder = down.downin.base_data.OUTFOLDER
-            open_folder(target_folder if (target_folder.endswith("\\") or target_folder.endswith("/")) else (target_folder + "/"))
+            if should_open_folder_on_download():
+                target_folder = down.downin.base_data.OUTFOLDER
+                open_folder(target_folder if (target_folder.endswith("\\") or target_folder.endswith("/")) else (target_folder + "/"))
         else:
             QMessageBox.critical(self.window, "오류", f"[{title_text}] 다운로드 실패:\n{err_msg}")
 

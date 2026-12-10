@@ -1,3 +1,4 @@
+from system.data import open_external_url
 from PySide6.QtCore import (
     QThread, QUrl, Signal, Qt, QTimer,
     QPropertyAnimation, QEasingCurve
@@ -70,7 +71,7 @@ class ClickableUrlLabel(QLabel):
 
     def mousePressEvent(self, event):
         if event.button() == Qt.LeftButton:
-            QDesktopServices.openUrl(QUrl(self.url_string))
+            open_external_url(self.url_string)
         super().mousePressEvent(event)
 
 

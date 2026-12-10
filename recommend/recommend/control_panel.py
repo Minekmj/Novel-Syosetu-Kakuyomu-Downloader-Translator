@@ -5,6 +5,7 @@ from typing import List, Optional
 from system.config import DATA_FILE_BACK_MODEL
 
 from PySide6.QtCore import Qt, QTimer, Signal
+from system.BasicUi import ToggleSwitch
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QLineEdit, QTextEdit, QPushButton, QComboBox, QCheckBox,
@@ -98,7 +99,7 @@ class RecommendControlPanel(QWidget):
 
         history_header = QHBoxLayout()
         history_header.setSpacing(6)
-        self.chk_use_history = QCheckBox("내 감상 목록 반영")
+        self.chk_use_history = ToggleSwitch("내 감상 목록 반영")
         self.chk_use_history.setChecked(True)
         self.chk_use_history.toggled.connect(self.on_history_toggled)
         history_header.addWidget(self.chk_use_history)

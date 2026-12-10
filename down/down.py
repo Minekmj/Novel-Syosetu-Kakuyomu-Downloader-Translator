@@ -154,6 +154,16 @@ def create_epub_from_merged_txt(input_txt_path="", base_dir=".", txt_value="", R
                 return f"<ruby>{expanded}</ruby>"
             return re.sub(r"<ruby(?:\s[^>]*)?>(.*?)</ruby>", _repl_dot, text, flags=re.DOTALL)
 
+        def _should_remove_duplicate_ruby():
+            from app_state import state as _app_state
+            val = _app_state.get("minedown_setting_remove_duplicate_ruby")
+            if val is None or val == "":
+                try:
+                    return bool(load_data().get("remove_duplicate_ruby", True))
+                except Exception:
+                    return True
+            return str(val).lower() == "true"
+
         def protect_ruby_tags(text):
             if "<ruby" not in text:
                 return text, {}
@@ -165,22 +175,32 @@ def create_epub_from_merged_txt(input_txt_path="", base_dir=".", txt_value="", R
                 inner = m.group(1)
                 rt_matches = re.findall(r"<rt>(.*?)</rt>", inner, flags=re.DOTALL)
                 if len(rt_matches) == 1:
-                    rt_val = html.escape(rt_matches[0])
-                    base_val = re.sub(r"<rp>.*?</rp>", "", inner, flags=re.DOTALL)
-                    base_val = re.sub(r"<rt>.*?</rt>", "", base_val, flags=re.DOTALL)
-                    base_val = html.escape(re.sub(r"</?rb>", "", base_val))
-                    canonical = f"<ruby>{base_val}<rp>(</rp><rt>{rt_val}</rt><rp>)</rp></ruby>"
+                    rt_raw = rt_matches[0]
+                    base_raw = re.sub(r"<rp>.*?</rp>", "", inner, flags=re.DOTALL)
+                    base_raw = re.sub(r"<rt>.*?</rt>", "", base_raw, flags=re.DOTALL)
+                    base_raw = re.sub(r"</?rb>", "", base_raw)
+                    base_val = html.escape(base_raw)
+                    rt_val = html.escape(rt_raw)
+                    if not rt_raw.strip() or base_raw.strip() == rt_raw.strip():
+                        canonical = base_val
+                    else:
+                        canonical = f"<ruby>{base_val}<rp>(</rp><rt>{rt_val}</rt><rp>)</rp></ruby>"
                 elif len(rt_matches) > 1:
                     cleaned_inner = re.sub(r"<rp>.*?</rp>", "", inner, flags=re.DOTALL)
                     cleaned_inner = re.sub(r"</?rb>", "", cleaned_inner)
                     parts = []
                     pos = 0
+                    has_rt = False
                     for rtm in re.finditer(r"<rt>(.*?)</rt>", cleaned_inner, flags=re.DOTALL):
-                        parts.append(html.escape(cleaned_inner[pos:rtm.start()]))
-                        parts.append(f"<rt>{html.escape(rtm.group(1))}</rt>")
+                        seg_base = cleaned_inner[pos:rtm.start()]
+                        seg_rt = rtm.group(1)
+                        parts.append(html.escape(seg_base))
+                        if seg_rt.strip() and seg_base.strip() != seg_rt.strip():
+                            parts.append(f"<rt>{html.escape(seg_rt)}</rt>")
+                            has_rt = True
                         pos = rtm.end()
                     parts.append(html.escape(cleaned_inner[pos:]))
-                    canonical = f"<ruby>{''.join(parts)}</ruby>"
+                    canonical = f"<ruby>{''.join(parts)}</ruby>" if has_rt else "".join(parts)
                 else:
                     canonical = html.escape(re.sub(r"<[^>]+>", "", inner))
                 token = f"__EPUB_RUBY_{idx}__"
@@ -370,7 +390,21 @@ def create_epub_from_merged_txt(input_txt_path="", base_dir=".", txt_value="", R
                 raw_body_lines = lines[1:]
                 first_body_line = raw_body_lines[0] if raw_body_lines else ""
                 if first_body_line.startswith("<p") or first_body_line.startswith("<div"):
-                    paragraphs = expand_dot_ruby_tags("\n".join(raw_body_lines))
+                    def _strip_same_ruby_html(html_str):
+                        if not html_str or "<ruby" not in html_str:
+                            return html_str
+                        def _r(m):
+                            inner = m.group(1)
+                            rts = re.findall(r"<rt>(.*?)</rt>", inner, flags=re.DOTALL)
+                            if _should_remove_duplicate_ruby() and len(rts) == 1:
+                                base_raw = re.sub(r"<rp>.*?</rp>", "", inner, flags=re.DOTALL)
+                                base_raw = re.sub(r"<rt>.*?</rt>", "", base_raw, flags=re.DOTALL)
+                                base_raw = re.sub(r"</?rb>", "", base_raw)
+                                if not rts[0].strip() or base_raw.strip() == rts[0].strip():
+                                    return base_raw
+                            return m.group(0)
+                        return re.sub(r"<ruby(?:\s[^>]*)?>(.*?)</ruby>", _r, html_str, flags=re.DOTALL)
+                    paragraphs = _strip_same_ruby_html(expand_dot_ruby_tags("\n".join(raw_body_lines)))
                 else:
                     merged_body_lines = raw_body_lines
                     breaks = (

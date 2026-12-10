@@ -75,6 +75,10 @@ def data_clean(data: dict):
     d.get_data("MAX_RETRIES", 3)
     d.get_data("MAX_SPLIT_DEPTH", 4)
     d.get_data("ONE_MAX", False)
+    d.get_data("author_news_max_pages", 1)
+    d.get_data("remove_duplicate_ruby", True)
+    d.get_data("open_site_independent_window", False)
+    d.get_data("no_open_folder_on_download", False)
 
     d.set_src(DATA_FILE_LIST)
     d.get_data("list", {})
@@ -92,6 +96,7 @@ def data_clean(data: dict):
     d.get_data("translate_glossary_enabled", True)
     d.get_data("translate_isno_x", False)
     d.get_data("translate_thinking_budget", "기본값")
+    d.get_data("translate_preset_name", "")
 
     d.set_src(DATA_FILE_EPUB)
     d.get_data("epub_data", {})

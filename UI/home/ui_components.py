@@ -11,6 +11,7 @@ from .custom_widgets import MarqueeLabel
 
 class HomeHeaderBar(QWidget):
     reco_clicked = Signal()
+    author_news_clicked = Signal()
     gloss_clicked = Signal()
     epub_clicked = Signal()
     trans_clicked = Signal()
@@ -38,6 +39,11 @@ class HomeHeaderBar(QWidget):
         self.reco_bt.setObjectName("secondaryBtn")
         self.reco_bt.clicked.connect(self.reco_clicked.emit)
         layout.addWidget(self.reco_bt)
+
+        self.author_news_btn = QPushButton("작가 근황")
+        self.author_news_btn.setObjectName("secondaryBtn")
+        self.author_news_btn.clicked.connect(self.author_news_clicked.emit)
+        layout.addWidget(self.author_news_btn)
 
         layout.addWidget(make_spacer())
 
@@ -119,6 +125,7 @@ class ListControlBar(QWidget):
     filter_changed = Signal()
     sort_changed = Signal()
     refresh_clicked = Signal()
+    bulk_download_clicked = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -145,12 +152,20 @@ class ListControlBar(QWidget):
         self.refresh_btn.setEnabled(False)
         self.refresh_btn.clicked.connect(self.refresh_clicked.emit)
 
+        self.bulk_download_btn = QPushButton("전체 다운로드", self)
+        self.bulk_download_btn.setObjectName("primaryBtn")
+        self.bulk_download_btn.setFixedHeight(36)
+        self.bulk_download_btn.clicked.connect(self.bulk_download_clicked.emit)
+        self.bulk_download_btn.hide()
+
+
         self.filter_chk = ToggleSwitch("남은 화수 있음", self)
         self.filter_chk.stateChanged.connect(lambda *_: self.filter_changed.emit())
 
         layout.addWidget(self.search_edit, 1)
         layout.addWidget(self.sort_combo)
         layout.addWidget(self.refresh_btn)
+        layout.addWidget(self.bulk_download_btn)
         layout.addWidget(self.filter_chk)
 
 class DownloadBottomBar(QFrame):

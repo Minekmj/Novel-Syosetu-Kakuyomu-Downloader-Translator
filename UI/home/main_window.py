@@ -1,5 +1,5 @@
-from PySide6.QtWidgets import QMainWindow, QWidget, QVBoxLayout, QMessageBox, QApplication
-from PySide6.QtCore import QTimer, Qt
+from PySide6.QtWidgets import QMainWindow, QWidget, QVBoxLayout, QMessageBox, QApplication, QLineEdit
+from PySide6.QtCore import QEvent, QTimer, Qt
 from PySide6.QtGui import QIcon
 
 from system.data import load_data
@@ -8,6 +8,7 @@ import UI.trans_view as trans_view
 import glossary.glossary_manager as glossary_manager
 import qr.qr_view as qr_view
 import recommend.recommend as recommend
+import news
 from system.src import resource_path
 import system.v as vsc
 
@@ -32,7 +33,9 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.app = app
         self.row_widgets = []
+        self._selected_rows = []
         self.newly_added_widget = None
+        self._author_news_dialog = None
 
         self.setWindowTitle(f"MINE DOWNLOADER - {vsc.V}")
         self.resize(1000, 750)
@@ -40,6 +43,8 @@ class MainWindow(QMainWindow):
         self.setWindowIcon(QIcon(resource_path("main.ico")))
 
         self._setup_ui()
+        if QApplication.instance():
+            QApplication.instance().installEventFilter(self)
         self._setup_services()
         self._load_initial_data()
 
@@ -53,6 +58,7 @@ class MainWindow(QMainWindow):
 
         self.header_bar = HomeHeaderBar(self)
         self.header_bar.reco_clicked.connect(lambda: recommend.NovelRecommendDialog(self).show())
+        self.header_bar.author_news_clicked.connect(self.open_author_news_dialog)
         self.header_bar.gloss_clicked.connect(lambda: glossary_manager.GlossaryManagerDialog(self).show())
         self.header_bar.epub_clicked.connect(lambda: convert_txt_to_epub_flow(self, self.header_bar.epub_btn))
         self.header_bar.trans_clicked.connect(lambda: trans_view.TranslateDialog(self).show())
@@ -71,6 +77,7 @@ class MainWindow(QMainWindow):
         self.control_bar.filter_changed.connect(self.apply_filter_and_sort)
         self.control_bar.sort_changed.connect(self.on_sort_changed)
         self.control_bar.refresh_clicked.connect(self.refresh_all_rows)
+        self.control_bar.bulk_download_clicked.connect(self.download_selected_rows)
         self.main_layout.addWidget(self.control_bar)
 
         self.scroll_area = SmoothScrollArea(self)
@@ -171,6 +178,8 @@ class MainWindow(QMainWindow):
             row.del_btn.clicked.connect(lambda _, r=row: self.delete_row(r))
             row.status_updated.connect(self.apply_filter_and_sort)
             row.fetch_finished.connect(self.check_all_fetched)
+            row.ctrl_toggled.connect(self._on_row_ctrl_toggled)
+            row.plain_clicked.connect(self._clear_row_selection)
 
             self.rows_layout.addWidget(row)
             self.row_widgets.append(row)
@@ -239,6 +248,8 @@ class MainWindow(QMainWindow):
         self.download_manager.remove_tasks_by_widget(row_widget)
         delete_novel_entry(row_widget.title_text)
 
+        if row_widget in self._selected_rows:
+            self._selected_rows.remove(row_widget)
         if row_widget in self.row_widgets:
             self.row_widgets.remove(row_widget)
 
@@ -258,3 +269,109 @@ class MainWindow(QMainWindow):
             pass
         super().closeEvent(event)
         QApplication.quit()
+
+    def _update_bulk_buttons(self, show_if_selected: bool = True):
+        count = len(self._selected_rows)
+        if count > 0 and show_if_selected:
+            self.control_bar.bulk_download_btn.setText(f"전체 다운로드 ({count})")
+            self.control_bar.bulk_download_btn.show()
+        else:
+            self.control_bar.bulk_download_btn.hide()
+
+    def _on_row_ctrl_toggled(self, row_widget):
+        if row_widget in self._selected_rows:
+            self._selected_rows.remove(row_widget)
+            row_widget.set_selected(False)
+        else:
+            self._selected_rows.append(row_widget)
+            row_widget.set_selected(True)
+
+        if not self._selected_rows:
+            self._update_bulk_buttons(False)
+        elif not (QApplication.keyboardModifiers() & Qt.KeyboardModifier.ControlModifier):
+            self._update_bulk_buttons(True)
+
+    def _clear_row_selection(self, _row=None):
+        for r in self._selected_rows:
+            r.set_selected(False)
+        self._selected_rows.clear()
+        self._update_bulk_buttons(False)
+
+    def delete_selected_rows(self):
+        if not self._selected_rows:
+            return
+        count = len(self._selected_rows)
+        reply = QMessageBox.question(
+            self,
+            "선택 삭제",
+            f"선택한 {count}개 작품을 목록에서 삭제하시겠습니까?",
+        )
+        if reply != QMessageBox.StandardButton.Yes:
+            return
+        targets = list(self._selected_rows)
+        self._clear_row_selection()
+        for row in targets:
+            self.delete_row(row)
+
+    def download_selected_rows(self):
+        if not self._selected_rows:
+            return
+        import down.down as down
+        targets = list(self._selected_rows)
+        self._clear_row_selection()
+        for row in targets:
+            end_str = str(row.now).strip()
+            if not end_str.isdigit():
+                try:
+                    res = down.downin.CheckNewNumber(row.site_url)
+                    if isinstance(res, (list, tuple)) and res:
+                        end_str = str(res[0]).strip()
+                    else:
+                        end_str = str(res).strip()
+                except Exception:
+                    end_str = ""
+            if not end_str.isdigit():
+                continue
+            end_num = max(1, int(end_str))
+            start_num = int(row.last) + 1 if str(row.last).isdigit() else 1
+            if start_num < 1:
+                start_num = 1
+            if start_num > end_num:
+                start_num = end_num
+            task = {
+                "site_url": row.site_url,
+                "title_text": row.title_text,
+                "start": str(start_num),
+                "end": str(end_num),
+                "act_massage": row.act_massage,
+                "raw_title": row.title_raw_text,
+                "row_widget": row,
+            }
+            self.add_download_task(task)
+
+    def eventFilter(self, obj, event):
+        if event.type() == QEvent.Type.KeyRelease and event.key() == Qt.Key.Key_Control:
+            self._update_bulk_buttons(bool(self._selected_rows))
+        elif event.type() == QEvent.Type.KeyPress and event.key() == Qt.Key.Key_Delete:
+            if self._selected_rows and not isinstance(QApplication.focusWidget(), QLineEdit):
+                self.delete_selected_rows()
+        elif event.type() == QEvent.Type.KeyPress and event.key() == Qt.Key.Key_Escape:
+            if self._selected_rows:
+                self._clear_row_selection()
+        elif event.type() == QEvent.Type.MouseButtonPress and event.button() == Qt.MouseButton.LeftButton:
+            if self._selected_rows and not (event.modifiers() & Qt.KeyboardModifier.ControlModifier):
+                if obj in (self.scroll_widget, self.scroll_area.viewport()):
+                    self._clear_row_selection()
+        return super().eventFilter(obj, event)
+
+    def open_author_news_dialog(self):
+        if self._author_news_dialog is None:
+            self._author_news_dialog = news.AuthorNewsDialog(self)
+        self._author_news_dialog.show()
+        self._author_news_dialog.raise_()
+        self._author_news_dialog.activateWindow()
+
+    def closeEvent(self, event):
+        if self._author_news_dialog is not None:
+            self._author_news_dialog.close()
+        super().closeEvent(event)

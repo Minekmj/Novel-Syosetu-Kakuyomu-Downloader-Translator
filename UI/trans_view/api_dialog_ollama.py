@@ -1,3 +1,4 @@
+from system.data import open_external_url
 import json
 import os
 import shutil
@@ -247,7 +248,7 @@ class OllamaManagerDialog(QDialog):
         return bin_path or ""
 
     def open_ollama_download_page(self):
-        QDesktopServices.openUrl(QUrl(OLLAMA_DOWNLOAD_URL))
+        open_external_url(OLLAMA_DOWNLOAD_URL)
 
     def check_server_status(self):
         if self._is_closed:

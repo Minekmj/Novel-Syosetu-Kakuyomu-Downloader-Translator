@@ -1,3 +1,4 @@
+from system.data import open_external_url
 from PySide6.QtCore import Qt, QUrl
 from PySide6.QtWidgets import QLabel
 from PySide6.QtGui import QCursor, QDesktopServices
@@ -15,5 +16,5 @@ class ClickableTitleLabel(QLabel):
 
     def mousePressEvent(self, event):
         if event.button() == Qt.LeftButton and self.url_string:
-            QDesktopServices.openUrl(QUrl(self.url_string))
+            open_external_url(self.url_string)
         super().mousePressEvent(event)

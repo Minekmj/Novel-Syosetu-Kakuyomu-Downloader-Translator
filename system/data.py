@@ -121,3 +121,63 @@ def open_folder(path):
             subprocess.run(["xdg-open", path])
     except Exception as e:
         print(f"폴더 열기 실패: {e}")
+
+def should_open_folder_on_download() -> bool:
+    from app_state import state
+    val = state.get("minedown_setting_no_open_folder_on_download")
+    if val is None or val == "":
+        val = load_data().get("no_open_folder_on_download", False)
+    else:
+        val = str(val).lower() == "true"
+    return not bool(val)
+
+
+def open_external_url(url: str) -> None:
+    if not url:
+        return
+    import shutil
+    import webbrowser
+    from PySide6.QtCore import QUrl
+    from PySide6.QtGui import QDesktopServices
+    from app_state import state
+
+    indep = state.get("minedown_setting_open_site_independent_window")
+    if indep is None or indep == "":
+        is_independent = bool(load_data().get("open_site_independent_window", False))
+    else:
+        is_independent = str(indep).lower() == "true"
+
+    if not is_independent:
+        QDesktopServices.openUrl(QUrl(url))
+        return
+
+    if os.name == "nt":
+        candidates = [
+            shutil.which("chrome"),
+            shutil.which("chrome.exe"),
+            r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+            r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+            os.path.expandvars(r"%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe"),
+            shutil.which("msedge"),
+            shutil.which("msedge.exe"),
+            r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+            r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+        ]
+        for exe in candidates:
+            if exe and os.path.exists(exe):
+                try:
+                    subprocess.Popen([exe, "--new-window", url])
+                    return
+                except Exception:
+                    pass
+    else:
+        for cmd in ("google-chrome", "chromium", "chromium-browser", "microsoft-edge"):
+            exe = shutil.which(cmd)
+            if exe:
+                try:
+                    subprocess.Popen([exe, "--new-window", url])
+                    return
+                except Exception:
+                    pass
+
+    webbrowser.open_new(url)

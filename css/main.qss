@@ -475,6 +475,13 @@ QWidget#cardContainer:hover {
     |dv_card_hover||
 }
 
+QFrame#CardFrame[selected="true"] {
+    background-color: |surface_hover||;
+    border: 2px solid |border_card_hover||;
+    border-radius: |radius_card||;
+    |dv_card_hover||
+}
+
 QFrame#CardFrame_ui {
     background-color: |surface_card||;
     border: |border_card||;

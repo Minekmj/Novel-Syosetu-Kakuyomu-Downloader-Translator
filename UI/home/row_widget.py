@@ -11,13 +11,15 @@ from PySide6.QtGui import QAction
 
 import down.down as down
 from app_state import state
-from system.data import load_data, save_data, open_folder
+from system.data import load_data, save_data, open_folder, open_external_url
 import main.thread_pyqt as thread_pyqt
 from .dialogs import EditTitleDialog, EditTitleRawDialog, EditActDialog, DownloadDetailDialog
 
 class AddressRowWidget(QWidget):
     status_updated = Signal()
     fetch_finished = Signal()
+    ctrl_toggled = Signal(object)
+    plain_clicked = Signal(object)
 
     def __init__(self, site_url, title_text=None, parent=None, last="0", down_time="0", act_massage="", title_raw_text="", main_window=None):
         super().__init__(parent)
@@ -29,6 +31,7 @@ class AddressRowWidget(QWidget):
         self.time = ""
         self.act_massage = act_massage
         self.is_loading = False
+        self.is_selected = False
 
         self.title_raw_text = title_raw_text
         self.is_empty = not site_url
@@ -196,7 +199,13 @@ class AddressRowWidget(QWidget):
         menu.addAction(visit_action)
         menu.addAction(backup_action)
         menu.addSeparator()
-        menu.addAction(delete_action)
+        selected_rows = getattr(self.main_window, "_selected_rows", []) if self.main_window else []
+        if selected_rows and self in selected_rows:
+            bulk_del_action = QAction(f"선택 삭제 ({len(selected_rows)}개)", self)
+            bulk_del_action.triggered.connect(self.main_window.delete_selected_rows)
+            menu.addAction(bulk_del_action)
+        else:
+            menu.addAction(delete_action)
 
         menu.exec(self.mapToGlobal(pos))
 
@@ -266,8 +275,25 @@ class AddressRowWidget(QWidget):
             save_data(data)
             self.act_massage = new_massage
 
+    def set_selected(self, selected: bool):
+        self.is_selected = bool(selected)
+        if hasattr(self, "main_frame"):
+            self.main_frame.setStyleSheet("")
+            self.main_frame.setProperty("selected", "true" if self.is_selected else "false")
+            self.main_frame.style().unpolish(self.main_frame)
+            self.main_frame.style().polish(self.main_frame)
+
+    def mousePressEvent(self, event):
+        if not self.is_empty and event.button() == Qt.MouseButton.LeftButton:
+            if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+                self.ctrl_toggled.emit(self)
+                event.accept()
+                return
+            self.plain_clicked.emit(self)
+        super().mousePressEvent(event)
+
     def open_browser(self):
-        webbrowser.open(self.site_url)
+        open_external_url(self.site_url)
 
     def open_detail_dialog(self):
         main_win = self.main_window if self.main_window else self.window()

@@ -1,14 +1,25 @@
 import sqlite3
+import threading
 import requests
 
 from system.config import DB_FILE_TRANS
 
-session = requests.Session()
-session.headers.update({
+_HEADERS = {
     "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
     "Referer": "https://papago.naver.com/",
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-})
+}
+_thread_local = threading.local()
+
+
+def _get_session():
+    s = getattr(_thread_local, "session", None)
+    if s is None:
+        s = requests.Session()
+        s.headers.update(_HEADERS)
+        _thread_local.session = s
+    return s
+
 
 def init_db():
     with sqlite3.connect(DB_FILE_TRANS) as conn:
@@ -18,7 +29,10 @@ def init_db():
                 dst_text TEXT
             )
         """)
+
+
 init_db()
+
 
 def get_cached(text):
     with sqlite3.connect(DB_FILE_TRANS) as conn:
@@ -27,9 +41,11 @@ def get_cached(text):
         row = cur.fetchone()
         return row[0] if row else None
 
+
 def set_cached(src_text, dst_text):
     with sqlite3.connect(DB_FILE_TRANS) as conn:
         conn.execute("INSERT OR REPLACE INTO translations VALUES (?, ?)", (src_text, dst_text))
+
 
 def Translator(text, cache=False):
     if cache:
@@ -49,13 +65,13 @@ def Translator(text, cache=False):
     }
 
     try:
-        response = session.post(url, data=payload)
+        response = _get_session().post(url, data=payload, timeout=10)
         if response.status_code == 200:
             data = response.json()
             translated_text = data.get("translatedText")
             if not translated_text and "message" in data:
                 translated_text = data.get("message", {}).get("result", {}).get("translatedText")
-            
+
             if translated_text:
                 if cache:
                     set_cached(text, translated_text)

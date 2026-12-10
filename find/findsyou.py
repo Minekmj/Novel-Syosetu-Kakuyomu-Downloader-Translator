@@ -2,6 +2,7 @@ import json
 
 import requests
 from PySide6.QtCore import QEasingCurve, QPropertyAnimation, QThread, Signal, Qt, QSize, QTimer
+from system.BasicUi import ToggleSwitch
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
     QPushButton, QListWidget, QListWidgetItem,
@@ -281,11 +282,11 @@ class MainWindow_Find(QDialog):
         self.build_keyword_group(inner_layout)
         self.build_basic_filter_group(inner_layout)
 
-        self.check_translate = QCheckBox('제목 / 줄거리 자동 번역')
+        self.check_translate = ToggleSwitch('제목 / 줄거리 자동 번역')
         self.check_translate.setChecked(True)
         inner_layout.addWidget(self.check_translate)
 
-        self.check_exclude_existing = QCheckBox('내 작품 목록에 있는 작품 제외')
+        self.check_exclude_existing = ToggleSwitch('내 작품 목록에 있는 작품 제외')
         self.check_exclude_existing.setChecked(True)
         inner_layout.addWidget(self.check_exclude_existing)
 

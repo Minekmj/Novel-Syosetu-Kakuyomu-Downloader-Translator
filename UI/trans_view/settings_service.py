@@ -96,6 +96,11 @@ def load_app_settings(settings_panel, model_panel, status_callback, log_callback
         settings_panel.focus_api_sub_tab(active_target)
         status_callback('API 키를 설정하세요.')
 
+    preset_name = str(data.get('translate_preset_name', '')).strip()
+    if preset_name:
+        settings_panel.preset_name_edit.setText(preset_name)
+        settings_panel.preset_status.setText(f'현재 프리셋: {preset_name}')
+
     log_callback('저장된 번역 설정을 불러왔습니다.')
 
 
@@ -158,7 +163,8 @@ def save_app_settings(settings_panel, model_panel, log_callback):
             'translate_isno_x': first['isno_x'],
             'translate_thinking_budget': first['thinking_budget'],
             'translate_max_chars': int(settings_panel.chars_combo.currentText()),
-            'translate_glossary_enabled': settings_panel.glossary_enabled
+            'translate_glossary_enabled': settings_panel.glossary_enabled,
+            'translate_preset_name': settings_panel.preset_name_edit.text().strip()
         })
         data['dictionary'] = data.get('dictionary') if isinstance(data.get('dictionary'), dict) else {}
         data['pre'] = data.get('pre') if isinstance(data.get('pre'), dict) else {}
@@ -182,6 +188,7 @@ def save_app_preset(settings_panel, model_panel, log_callback):
     try:
         data = load_data()
         data['pre'] = data.get('pre') if isinstance(data.get('pre'), dict) else {}
+        data['translate_preset_name'] = name
         data['pre'][name] = {
             'models': configs,
             'max_chars': int(settings_panel.chars_combo.currentText()),
@@ -220,6 +227,8 @@ def load_app_preset(settings_panel, model_panel, parent_dialog, log_callback):
     set_combo_value(settings_panel.chars_combo, presetq.get('max_chars', 5000))
     settings_panel.glossary_enabled = bool(presetq.get('glossary_enabled', True))
     settings_panel.update_glossary_button()
+    data['translate_preset_name'] = name
+    save_data(data)
     settings_panel.preset_name_edit.setText(name)
     settings_panel.preset_status.setText(f'현재 프리셋: {name}')
     model_panel.select_model(0, save_current=False)
