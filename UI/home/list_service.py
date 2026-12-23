@@ -56,15 +56,18 @@ def filter_and_sort_rows(rows, search_query, sort_mode, only_remaining, pinned_r
 
     return visible
 
-def save_novel_entry(title, url):
+def save_novel_entry(title, url, original_title=""):
     data = load_data()
     if "list" not in data:
         data["list"] = {}
-    data["list"][title] = {
+    entry = {
         "src": url,
         "down": "",
         "down_time": "0"
     }
+    if original_title:
+        entry["original_title"] = original_title
+    data["list"][title] = entry
     save_data(data)
 
 def delete_novel_entry(title):

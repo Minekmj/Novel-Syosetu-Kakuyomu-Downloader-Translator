@@ -133,9 +133,10 @@ class AuthorNewsWorker(QThread):
     finished_items = Signal(list)
     failed = Signal(str)
 
-    def __init__(self, force_author_refresh: bool = False):
+    def __init__(self, force_author_refresh: bool = False, target_work: str | None = None):
         super().__init__(None)
         self.force_author_refresh = force_author_refresh
+        self.target_work = target_work
         self._cancel_event = threading.Event()
 
     def cancel(self):
@@ -156,6 +157,7 @@ class AuthorNewsWorker(QThread):
                 progress_cb=self._emit_progress,
                 item_cb=self._emit_batch,
                 cancel_event=self._cancel_event,
+                target_work=self.target_work,
             )
             if not self._cancel_event.is_set():
                 self.finished_items.emit(items)
@@ -512,7 +514,7 @@ class AuthorNewsDialog(QDialog):
 
         self.refresh_btn = QPushButton("새로고침")
         self.refresh_btn.setObjectName("secondaryBtn")
-        self.refresh_btn.clicked.connect(lambda: self.start_fetch(force_author_refresh=False))
+        self.refresh_btn.clicked.connect(self._on_refresh_clicked)
         header_row.addWidget(self.refresh_btn)
 
         main_layout.addLayout(header_row)
@@ -714,15 +716,23 @@ class AuthorNewsDialog(QDialog):
                 pass
             self.worker = None
 
-    def start_fetch(self, force_author_refresh: bool = False):
+    def _on_refresh_clicked(self):
+        selected_work = self.work_combo.currentData() or ""
+        if self.all_items and selected_work:
+            self.start_fetch(force_author_refresh=False, target_work=selected_work)
+        else:
+            self.start_fetch(force_author_refresh=False)
+
+    def start_fetch(self, force_author_refresh: bool = False, target_work: str | None = None):
         if self.worker and self.worker.isRunning():
             return
         self._reset_translation_tasks()
-        self.all_items = []
-        self._item_by_id = {}
-        self._seen_item_ids = set()
-        self.current_page = 1
-        self._render_cards()
+        if not target_work:
+            self.all_items = []
+            self._item_by_id = {}
+            self._seen_item_ids = set()
+            self.current_page = 1
+            self._render_cards()
         self.refresh_btn.setEnabled(False)
         self.refresh_btn.setText("갱신 중...")
         self.progress_bar.setRange(0, 1)
@@ -730,7 +740,7 @@ class AuthorNewsDialog(QDialog):
         self.progress_lbl.setText("준비 중...")
         self.progress_widget.show()
 
-        self.worker = AuthorNewsWorker(force_author_refresh=force_author_refresh)
+        self.worker = AuthorNewsWorker(force_author_refresh=force_author_refresh, target_work=target_work)
         _track_worker(self.worker)
         self.worker.progress.connect(self._on_fetch_progress)
         self.worker.batch_items.connect(self._on_batch_items)

@@ -28,6 +28,13 @@ def init_system_config():
     trans_view.trans_ai.MAX_RETRIES = int(data.get("MAX_RETRIES", 3))
     trans_view.trans_ai.MAX_SPLIT_DEPTH = int(data.get("MAX_SPLIT_DEPTH", 4))
     trans_view.trans_ai.ONE_MAX = bool(data.get("ONE_MAX", False))
+    trans_view.trans_ai.MULTI_API_CONCURRENT = bool(data.get("MULTI_API_CONCURRENT", False))
+    trans_view.trans_ai.START_GLOSSARY_ENABLED = bool(data.get("START_GLOSSARY_ENABLED", False))
+    trans_view.trans_ai.START_GLOSSARY_PRESET = str(data.get("START_GLOSSARY_PRESET", "") or "").strip()
+    trans_view.trans_ai.START_GLOSSARY_PERCENT = int(data.get("START_GLOSSARY_PERCENT", 20) or 20)
+    trans_view.trans_ai.START_GLOSSARY_CHUNK = int(data.get("START_GLOSSARY_CHUNK", 5000) or 5000)
+    trans_view.trans_ai.REVIEW_USE_AI = bool(data.get("REVIEW_USE_AI", False))
+    trans_view.trans_ai.REVIEW_AI_PRESET = str(data.get("REVIEW_AI_PRESET", "") or "").strip()
 
     if data.get("src"):
         down.downin.base_data.OUTFOLDER = data["src"]
@@ -77,6 +84,13 @@ def handle_settings_dialog(parent_window):
         trans_view.trans_ai.MAX_RETRIES = int(new_settings.get("MAX_RETRIES", 3))
         trans_view.trans_ai.MAX_SPLIT_DEPTH = int(new_settings.get("MAX_SPLIT_DEPTH", 4))
         trans_view.trans_ai.ONE_MAX = bool(new_settings.get("ONE_MAX", False))
+        trans_view.trans_ai.MULTI_API_CONCURRENT = bool(new_settings.get("MULTI_API_CONCURRENT", False))
+        trans_view.trans_ai.START_GLOSSARY_ENABLED = bool(new_settings.get("START_GLOSSARY_ENABLED", False))
+        trans_view.trans_ai.START_GLOSSARY_PRESET = str(new_settings.get("START_GLOSSARY_PRESET", "") or "").strip()
+        trans_view.trans_ai.START_GLOSSARY_PERCENT = int(new_settings.get("START_GLOSSARY_PERCENT", 20) or 20)
+        trans_view.trans_ai.START_GLOSSARY_CHUNK = int(new_settings.get("START_GLOSSARY_CHUNK", 5000) or 5000)
+        trans_view.trans_ai.REVIEW_USE_AI = bool(new_settings.get("REVIEW_USE_AI", False))
+        trans_view.trans_ai.REVIEW_AI_PRESET = str(new_settings.get("REVIEW_AI_PRESET", "") or "").strip()
 
         if data.get("theme") and data["theme"] != data_iteam.THEME_NAME:
             data_iteam.THEME_NAME = data["theme"]

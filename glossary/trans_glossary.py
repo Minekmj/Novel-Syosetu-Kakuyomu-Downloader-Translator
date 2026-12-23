@@ -11,6 +11,7 @@ from PySide6.QtCore import Qt
 from ai import AiTarget
 from ai.models.playground import PlaygroundModel
 import trans.trans_ai.config as trans_config
+from system.load_save import load_data, save_data
 from main.thread_pyqt import GlossaryExtractThread
 
 
@@ -37,10 +38,21 @@ class GlossaryAiDialog(QDialog):
         percent_label = QLabel("분석 비율")
         percent_label.setFixedWidth(100)
 
+        saved_data = load_data()
+        try:
+            saved_percent = int(saved_data.get("glossary_last_percent", 20))
+        except (ValueError, TypeError):
+            saved_percent = 20
+        try:
+            saved_chunk = int(saved_data.get("glossary_last_chunk", 5000))
+        except (ValueError, TypeError):
+            saved_chunk = 5000
+
         self.percent_combo = QComboBox()
         for value in range(10, 101, 10):
             self.percent_combo.addItem(f"{value}%", value)
-        self.percent_combo.setCurrentIndex(1)
+        p_idx = self.percent_combo.findData(saved_percent)
+        self.percent_combo.setCurrentIndex(p_idx if p_idx >= 0 else 1)
 
         percent_layout.addWidget(percent_label)
         percent_layout.addWidget(self.percent_combo, 1)
@@ -57,7 +69,8 @@ class GlossaryAiDialog(QDialog):
         if self.chunk_combo.itemData(self.chunk_combo.count() - 1) != 35000:
             self.chunk_combo.addItem("35,000자", 35000)
 
-        self.chunk_combo.setCurrentIndex(1)
+        c_idx = self.chunk_combo.findData(saved_chunk)
+        self.chunk_combo.setCurrentIndex(c_idx if c_idx >= 0 else 1)
 
         chunk_layout.addWidget(chunk_label)
         chunk_layout.addWidget(self.chunk_combo, 1)
@@ -90,7 +103,7 @@ class GlossaryAiDialog(QDialog):
 
 
 class DictionaryDialog(QDialog):
-    def __init__(self, parent=None, title='', dictionary=None, model=None, rpm=5, ai_target=None):
+    def __init__(self, parent=None, title='', dictionary=None, model=None, rpm=5, ai_target=None, max_concurrent=1):
         super().__init__(parent)
         self.title = title
         self.dictionary = dictionary if isinstance(dictionary, dict) else {}
@@ -98,6 +111,7 @@ class DictionaryDialog(QDialog):
         self.model = model or trans_config.MODEL_NAME
         self.rpm = rpm
         self.ai_target = trans_config.AI_TARGET if ai_target is None else ai_target
+        self.max_concurrent = max(1, int(max_concurrent or 1))
         self.ai_glossary_thread = None
         self.current_glossary_session_id = None
         self._ai_glossary_cancelled = False
@@ -361,6 +375,10 @@ class DictionaryDialog(QDialog):
             return
 
         percent, chunk = dialog.get_values()
+        saved_data = load_data()
+        saved_data["glossary_last_percent"] = int(percent)
+        saved_data["glossary_last_chunk"] = int(chunk)
+        save_data(saved_data)
         self._ai_glossary_cancelled = False
         self.current_glossary_session_id = f"glossary_{uuid.uuid4().hex[:8]}"
 
@@ -373,7 +391,8 @@ class DictionaryDialog(QDialog):
             self,
             ai_target=self.ai_target,
             session_id=self.current_glossary_session_id,
-            check=self.is_ai_glossary_cancelled
+            check=self.is_ai_glossary_cancelled,
+            max_concurrent=self.max_concurrent
         )
         self.ai_glossary_thread.log_signal.connect(self.on_ai_glossary_log)
         if hasattr(parent, 'log_panel'):

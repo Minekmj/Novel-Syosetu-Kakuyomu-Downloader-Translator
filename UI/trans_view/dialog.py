@@ -224,11 +224,13 @@ class TranslateDialog(QDialog):
         model_name = ''
         rpm = 15
         ai_target = trans_ai.AI_TARGET
+        max_concurrent = 1
         if 0 <= self.model_panel.active_model_index < len(self.model_panel.selected_models):
             m = self.model_panel.selected_models[self.model_panel.active_model_index]
             model_name = m.get('model', '')
             rpm = int(m.get('rpm', 15))
             ai_target = m.get('ai_target', trans_ai.AI_TARGET)
+            max_concurrent = int(m.get('concurrency', 1) or 1)
 
         try:
             old_dlg = self.dict_dialogs.get(title)
@@ -242,7 +244,7 @@ class TranslateDialog(QDialog):
                     pass
 
             cur_dict = dict(self.dictionaries_by_title.get(title, {}))
-            dialog = DictionaryDialog(self, title, cur_dict, model_name, rpm, ai_target=ai_target)
+            dialog = DictionaryDialog(self, title, cur_dict, model_name, rpm, ai_target=ai_target, max_concurrent=max_concurrent)
             dialog.setModal(False)
             dialog.setWindowModality(Qt.WindowModality.NonModal)
             dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)

@@ -5,6 +5,9 @@ import sys
 import traceback
 
 from trans.trans import Translator
+from ai import AiRoute, AiTarget
+from system.load_save import load_data
+import trans.trans_ai.config as trans_config
 from .constants import (
     FAST_LEXICON_REPLACEMENTS, JP_PATTERN, KO_PATTERN, JP_BLOCK_PATTERN
 )
@@ -13,6 +16,47 @@ from .text_cleaner import (
     clean_explanation_residue, sanitize_dot_addition, sanitize_translated_word,
     fix_japanese_interjections, fix_embedded_katakana
 )
+
+
+def _call_ai_translator(text_to_translate: str) -> str:
+    try:
+        data = load_data()
+        if not bool(data.get('REVIEW_USE_AI', False)):
+            return ''
+        preset_name = str(data.get('REVIEW_AI_PRESET', '') or '').strip()
+        if not preset_name:
+            return ''
+        presets = data.get('pre', {})
+        if not isinstance(presets, dict) or preset_name not in presets:
+            return ''
+        preset_data = presets[preset_name]
+        models = preset_data.get('models') or preset_data.get('selected_models') or []
+        if isinstance(models, dict):
+            models = [models]
+        if not models:
+            return ''
+        m = models[0] if isinstance(models[0], dict) else {'model': str(models[0])}
+        model_name = str(m.get('model') or m.get('name') or '').strip()
+        if not model_name:
+            return ''
+        ai_target = m.get('ai_target', AiRoute.detect_target(model_name))
+        temperature = float(m.get('temperature', 0.1) or 0.1)
+        api_key = None if int(ai_target) == int(AiTarget.PLAYGROUND) else trans_config.get_next_api_key()
+        setting = {
+            'ai_target': ai_target,
+            'api_key': api_key,
+            'model_name': model_name,
+            'system_instruction': '다음 일본어가 섞인 문장을 자연스러운 한국어로만 번역해서 출력하십시오. 설명이나 주석은 출력하지 마십시오.',
+            'temperature': temperature,
+            'top_p': 0.8,
+        }
+        route = trans_config.ai_route
+        response = route.send_text_sync(text_to_translate, setting=setting)
+        if response and response.text:
+            return str(response.text).strip()
+    except Exception:
+        return ''
+    return ''
 
 
 def call_translator_safely(text_to_translate: str) -> str:
@@ -27,12 +71,14 @@ def call_translator_safely(text_to_translate: str) -> str:
         has_curly_quotes = stripped.startswith('“') and stripped.endswith('”')
         has_straight_quotes = stripped.startswith('"') and stripped.endswith('"')
 
-        if inspect.iscoroutinefunction(Translator):
-            res = loop.run_until_complete(Translator(text_to_translate))
-        else:
-            res = Translator(text_to_translate)
-            if inspect.iscoroutine(res):
-                res = loop.run_until_complete(res)
+        res = _call_ai_translator(text_to_translate)
+        if not res:
+            if inspect.iscoroutinefunction(Translator):
+                res = loop.run_until_complete(Translator(text_to_translate))
+            else:
+                res = Translator(text_to_translate)
+                if inspect.iscoroutine(res):
+                    res = loop.run_until_complete(res)
 
         res_str = str(res).strip()
         if has_curly_quotes:

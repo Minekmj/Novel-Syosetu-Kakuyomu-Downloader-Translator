@@ -3,6 +3,7 @@ from app_state import state
 import os
 import re
 import threading
+import uuid
 from typing import Optional
 
 from PySide6.QtCore import QObject, QThread, Signal
@@ -111,6 +112,23 @@ class FetchNewNumberWorker(QThread):
             self.finished.emit(("오류", ""))
 
 
+class FetchRawTitleWorker(QThread):
+    title_fetched = Signal(str)
+    _semaphore = threading.Semaphore(5)
+
+    def __init__(self, site_url):
+        super().__init__()
+        self.site_url = site_url
+
+    def run(self):
+        try:
+            with FetchRawTitleWorker._semaphore:
+                raw = DOWN.downin.CheckTitle_Raw(self.site_url) or ""
+                self.title_fetched.emit(str(raw).strip())
+        except Exception:
+            self.title_fetched.emit("")
+
+
 class TranslateThread(QThread):
     progress_changed = Signal(int, int, str)
     log_changed = Signal(str)
@@ -149,6 +167,118 @@ class TranslateThread(QThread):
         self.thinking_budget = thinking_budget
         self.ai_target = ai_target
         self.session_id = session_id
+
+    def _read_source_text_for_glossary(self, path):
+        if not path or not os.path.exists(path):
+            return ""
+        try:
+            if path.lower().endswith(".txt"):
+                with open(path, "r", encoding="utf-8-sig") as f:
+                    return f.read()
+            if path.lower().endswith(".json"):
+                import json as _json
+                with open(path, "r", encoding="utf-8") as f:
+                    data = _json.load(f)
+                texts = []
+                source_keys = {"original", "source", "japanese", "jp", "raw", "raw_text", "source_text", "original_text", "text"}
+                def walk(value):
+                    if isinstance(value, dict):
+                        for key, child in value.items():
+                            kl = str(key).lower()
+                            if (kl in source_keys or kl.endswith("-j")) and isinstance(child, str) and child.strip():
+                                texts.append(child)
+                            elif isinstance(child, (dict, list)):
+                                walk(child)
+                    elif isinstance(value, list):
+                        for child in value:
+                            if isinstance(child, (dict, list)):
+                                walk(child)
+                walk(data)
+                return "\n".join(texts)
+        except Exception:
+            pass
+        return ""
+
+    def _run_start_glossary(self, target_path, title, base_dict):
+        from system.load_save import load_data, save_data
+        data = load_data()
+        enabled = bool(data.get("START_GLOSSARY_ENABLED", False))
+        preset_name = str(data.get("START_GLOSSARY_PRESET", "") or "").strip()
+        if not enabled or not preset_name:
+            return base_dict
+        presets = data.get("pre", {})
+        if not isinstance(presets, dict) or preset_name not in presets:
+            self.log_changed.emit(f"시작 용어집 프리셋을 찾을 수 없습니다: {preset_name}")
+            return base_dict
+        preset_data = presets[preset_name]
+        models = preset_data.get("models") or preset_data.get("selected_models") or []
+        if isinstance(models, dict):
+            models = [models]
+        if not models:
+            return base_dict
+        m = models[0] if isinstance(models[0], dict) else {"model": str(models[0])}
+        model_name = str(m.get("model") or m.get("name") or "").strip()
+        if not model_name:
+            return base_dict
+        rpm = int(m.get("rpm", 5) or 5)
+        concurrency = int(m.get("concurrency", 1) or 1)
+        ai_target = m.get("ai_target", AiRoute.detect_target(model_name))
+        try:
+            sg_percent = max(10, min(100, int(data.get("START_GLOSSARY_PERCENT", 20))))
+        except (ValueError, TypeError):
+            sg_percent = 20
+        try:
+            sg_chunk = max(1000, int(data.get("START_GLOSSARY_CHUNK", preset_data.get("max_chars", self.max_chars)) or 5000))
+        except (ValueError, TypeError):
+            sg_chunk = int(preset_data.get("max_chars", self.max_chars) or self.max_chars)
+        all_text = self._read_source_text_for_glossary(target_path)
+        if not all_text.strip():
+            return base_dict
+        def _is_stopped():
+            return bool((self.check and self.check()) or (self.check_i and self.check_i()))
+        if _is_stopped():
+            return base_dict
+        glossary_session_id = f"start_glossary_{uuid.uuid4().hex[:8]}"
+        self.log_changed.emit(f"시작 용어집 추출 시작: {preset_name} / {model_name} / {sg_percent}% / {sg_chunk}")
+        extracted = trans_ai.extract_glossary(
+            all_text,
+            paserent=sg_percent,
+            chunk=sg_chunk,
+            log_callback=lambda msg: self.log_changed.emit(f"[시작 용어집] {msg}"),
+            model=model_name,
+            RPM=rpm,
+            ai_target=ai_target,
+            session_id=glossary_session_id,
+            check=_is_stopped,
+            chunk_callback=self.chunk_changed.emit,
+            max_concurrent=concurrency
+        )
+        if _is_stopped():
+            return base_dict
+        if not isinstance(extracted, dict) or not extracted:
+            self.log_changed.emit("시작 용어집 추출 결과 없음")
+            return base_dict
+        merged = dict(base_dict) if isinstance(base_dict, dict) else {}
+        added = 0
+        for k, v in extracted.items():
+            ks = str(k).strip()
+            vs = str(v).strip()
+            if ks and vs and ks not in merged:
+                merged[ks] = vs
+                added += 1
+        if title:
+            if not isinstance(data.get("dictionary"), dict):
+                data["dictionary"] = {}
+            saved = dict(data["dictionary"].get(title, {})) if isinstance(data["dictionary"].get(title), dict) else {}
+            for k, v in extracted.items():
+                ks = str(k).strip()
+                vs = str(v).strip()
+                if ks and vs and ks not in saved:
+                    saved[ks] = vs
+            data["dictionary"][title] = saved
+            save_data(data)
+        self.log_changed.emit(f"시작 용어집 병합 및 저장 완료: 추가 {added}개")
+        return merged
 
     def _run_auto_check_for_json(self, json_path):
         F = bool(json_path) and str(state.get("minedown_setting_auto_check", False)).lower() in ("true", "1")
@@ -206,6 +336,19 @@ class TranslateThread(QThread):
                     for e in self.file_path
                 ]
                 dicts_by_title = self.dict if isinstance(self.dict, dict) else {}
+                for e in file_entries:
+                    if self.check() or (self.check_i and self.check_i()):
+                        break
+                    et = e.get('title', '')
+                    ep = e.get('path', '')
+                    cur_d = dicts_by_title.get(et, {})
+                    dicts_by_title[et] = self._run_start_glossary(ep, et, cur_d)
+                if self.check() or (self.check_i and self.check_i()):
+                    self.log_changed.emit("=" * 60)
+                    self.log_changed.emit("번역 중지")
+                    self.log_changed.emit("=" * 60)
+                    self.finished_signal.emit(False, "번역이 중지 되었습니다.", "")
+                    return
 
                 def _on_multi_file_done(json_path):
                     if not self.check():
@@ -233,6 +376,13 @@ class TranslateThread(QThread):
                 )
             elif self.file_path.lower().endswith(".json"):
                 self.log_changed.emit("JSON 파일 감지 → 복원/재번역 모드")
+                self.dict = self._run_start_glossary(self.file_path, os.path.splitext(os.path.basename(self.file_path))[0], self.dict)
+                if self.check() or (self.check_i and self.check_i()):
+                    self.log_changed.emit("=" * 60)
+                    self.log_changed.emit("번역 중지")
+                    self.log_changed.emit("=" * 60)
+                    self.finished_signal.emit(False, "번역이 중지 되었습니다.", "")
+                    return
 
                 json = trans_ai.TransAi_From_Json(
                     self.file_path,
@@ -258,6 +408,17 @@ class TranslateThread(QThread):
 
                 with open(self.file_path, "r", encoding="utf-8") as f:
                     text = f.read()
+
+                title_hint = text.splitlines()[0].strip() if text.splitlines() else ""
+                if not title_hint or set(title_hint) == {"="}:
+                    title_hint = os.path.splitext(os.path.basename(self.file_path))[0]
+                self.dict = self._run_start_glossary(self.file_path, title_hint, self.dict)
+                if self.check() or (self.check_i and self.check_i()):
+                    self.log_changed.emit("=" * 60)
+                    self.log_changed.emit("번역 중지")
+                    self.log_changed.emit("=" * 60)
+                    self.finished_signal.emit(False, "번역이 중지 되었습니다.", "")
+                    return
 
                 first_line = text.splitlines()[0].strip() if text.splitlines() else ""
                 if first_line and set(first_line) == {"="}:
@@ -341,7 +502,7 @@ class GlossaryExtractThread(QThread):
     chunk_signal = Signal(dict)
     finished_signal = Signal(dict, str)
 
-    def __init__(self, all_text, paserent, chunk, model, rpm, parent=None, ai_target=None, session_id=None, check=None):
+    def __init__(self, all_text, paserent, chunk, model, rpm, parent=None, ai_target=None, session_id=None, check=None, max_concurrent=1):
         super().__init__(parent)
         self.all_text = all_text
         self.paserent = paserent
@@ -351,6 +512,7 @@ class GlossaryExtractThread(QThread):
         self.ai_target = ai_target
         self.session_id = session_id
         self.check = check
+        self.max_concurrent = max(1, int(max_concurrent or 1))
 
     def run(self):
         try:
@@ -371,7 +533,8 @@ class GlossaryExtractThread(QThread):
                 ai_target=self.ai_target,
                 session_id=self.session_id,
                 check=self.check,
-                chunk_callback=self.chunk_signal.emit
+                chunk_callback=self.chunk_signal.emit,
+                max_concurrent=self.max_concurrent
             )
 
             if not isinstance(result, dict):

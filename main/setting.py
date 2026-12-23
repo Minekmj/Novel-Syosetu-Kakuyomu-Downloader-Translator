@@ -5,14 +5,17 @@ from PySide6.QtWidgets import (
     QDialog, QSizePolicy, QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QLineEdit, QPushButton, QComboBox, QCheckBox, QSpinBox,
     QTextEdit, QTabWidget, QGroupBox, QScrollArea, QFrame,
-    QFileDialog
+    QFileDialog, QMessageBox
 )
 from PySide6.QtCore import QUrl, Qt
 from PySide6.QtGui import QDesktopServices
 import system.v as vsc
 import main.epub_setting as ep
 import main.update as im
+import sqlite3
+import system.config as sys_config
 import system.data as data_iteam
+from system.load_save import load_data as load_sys_data, save_data as save_sys_data
 
 
 def export_env_settings(settings_dict):
@@ -480,7 +483,74 @@ class TranslationTab(BaseSettingsTab):
         )
         exec_layout.addWidget(self.one_max_item.widget)
 
+        self.multi_api_item = self.register_item(
+            SettingCheckBox("MULTI_API_CONCURRENT", text="동시 진행 설정", default=False, clickable_label=True, parent=self)
+        )
+        exec_layout.addWidget(self.multi_api_item.widget)
+
+        multi_api_desc = QLabel("• 여러 API 키가 등록된 경우 요청마다 다음 키로 순환하여 과부하를 분산합니다.")
+        multi_api_desc.setObjectName("lbl_original_title")
+        multi_api_desc.setWordWrap(True)
+        exec_layout.addWidget(multi_api_desc)
+
         layout.addWidget(exec_group)
+
+        start_glossary_group = QGroupBox("시작 용어집")
+        start_glossary_group.setObjectName('group_box')
+        start_glossary_layout = QVBoxLayout(start_glossary_group)
+        start_glossary_layout.setSpacing(8)
+
+        self.start_glossary_enabled_item = self.register_item(
+            SettingCheckBox("START_GLOSSARY_ENABLED", text="시작 용어집 추출 사용", default=False, clickable_label=True, parent=self)
+        )
+        start_glossary_layout.addWidget(self.start_glossary_enabled_item.widget)
+
+        self.start_glossary_preset_item = self.register_item(
+            SettingComboBox("START_GLOSSARY_PRESET", label_text="프리셋 선택:", default="", stretch=True, parent=self)
+        )
+        start_glossary_layout.addWidget(self.start_glossary_preset_item.widget)
+
+        self.start_glossary_sub_widget = QWidget(self)
+        self.start_glossary_sub_widget.setObjectName("trans_back")
+        self.start_glossary_sub_widget.setStyleSheet("#trans_back{background-color: transparent;}")
+        sg_sub_layout = QVBoxLayout(self.start_glossary_sub_widget)
+        sg_sub_layout.setContentsMargins(16, 2, 0, 2)
+        sg_sub_layout.setSpacing(6)
+
+        sg_percent_items = [(f"{v}%", v) for v in range(10, 101, 10)]
+        self.start_glossary_percent_item = self.register_item(
+            SettingComboBox("START_GLOSSARY_PERCENT", label_text="분석 비율:", items=sg_percent_items, default=20, stretch=False, parent=self)
+        )
+        sg_sub_layout.addWidget(self.start_glossary_percent_item.widget)
+
+        sg_chunk_items = [(f"{v:,}자", v) for v in range(3000, 35001, 2000)]
+        self.start_glossary_chunk_item = self.register_item(
+            SettingComboBox("START_GLOSSARY_CHUNK", label_text="청크 글자수:", items=sg_chunk_items, default=5000, stretch=False, parent=self)
+        )
+        sg_sub_layout.addWidget(self.start_glossary_chunk_item.widget)
+
+        self.start_glossary_sub_widget.setVisible(False)
+        self.start_glossary_preset_item.combo.currentIndexChanged.connect(self._update_start_glossary_sub_visibility)
+        start_glossary_layout.addWidget(self.start_glossary_sub_widget)
+        layout.addWidget(start_glossary_group)
+
+        review_group = QGroupBox("검사 번역")
+        review_group.setObjectName('group_box')
+        review_layout = QVBoxLayout(review_group)
+        review_layout.setSpacing(8)
+
+        self.review_use_ai_item = self.register_item(
+            SettingCheckBox("REVIEW_USE_AI", text="검사 번역 AI 사용", default=False, clickable_label=True, parent=self)
+        )
+        review_layout.addWidget(self.review_use_ai_item.widget)
+
+        self.review_ai_preset_item = self.register_item(
+            SettingComboBox("REVIEW_AI_PRESET", label_text="검사 AI 프리셋:", default="", stretch=True, parent=self)
+        )
+        review_layout.addWidget(self.review_ai_preset_item.widget)
+        layout.addWidget(review_group)
+
+        self._refresh_preset_items()
         layout.addStretch()
 
         scroll.setWidget(widget)
@@ -488,9 +558,25 @@ class TranslationTab(BaseSettingsTab):
         outer_layout.setContentsMargins(0, 0, 0, 0)
         outer_layout.addWidget(scroll)
 
+    def _refresh_preset_items(self):
+        raw = load_sys_data()
+        presets = raw.get("pre", {}) if isinstance(raw, dict) else {}
+        items = [("선택 안 함", "")]
+        if isinstance(presets, dict):
+            for name in sorted(presets.keys()):
+                items.append((name, name))
+        self.start_glossary_preset_item.set_items(items)
+        self.review_ai_preset_item.set_items(items)
+
+    def _update_start_glossary_sub_visibility(self):
+        preset_val = self.start_glossary_preset_item.get_value()
+        self.start_glossary_sub_widget.setVisible(bool(preset_val))
+
     def set_data(self, data):
+        self._refresh_preset_items()
         super().set_data(data)
         self.censor_sub_widget.setVisible(self.censor_item.get_value())
+        self._update_start_glossary_sub_visibility()
 
 
 class SystemTab(BaseSettingsTab):
@@ -530,12 +616,107 @@ class SystemTab(BaseSettingsTab):
         sys_layout.addWidget(self.no_open_folder_item.widget)
 
         layout.addWidget(sys_group)
+
+        cache_group = QGroupBox("캐시 관리")
+        cache_group.setObjectName('group_box')
+        cache_layout = QVBoxLayout(cache_group)
+        cache_layout.setSpacing(8)
+
+        btn_work_cache = QPushButton("작품 데이터 캐시 지우기", self)
+        btn_work_cache.setObjectName("secondaryBtn")
+        btn_work_cache.clicked.connect(self._clear_work_cache)
+        cache_layout.addWidget(btn_work_cache)
+
+        btn_trans_cache = QPushButton("번역 캐시 지우기", self)
+        btn_trans_cache.setObjectName("secondaryBtn")
+        btn_trans_cache.clicked.connect(self._clear_trans_cache)
+        cache_layout.addWidget(btn_trans_cache)
+
+        btn_news_cache = QPushButton("작가 근황 캐시 지우기", self)
+        btn_news_cache.setObjectName("secondaryBtn")
+        btn_news_cache.clicked.connect(self._clear_news_cache)
+        cache_layout.addWidget(btn_news_cache)
+
+        btn_qr_cache = QPushButton("번역 목록 캐시 지우기", self)
+        btn_qr_cache.setObjectName("secondaryBtn")
+        btn_qr_cache.clicked.connect(self._clear_qr_cache)
+        cache_layout.addWidget(btn_qr_cache)
+
+        btn_raw_title_cache = QPushButton("원문 제목 캐시 지우기", self)
+        btn_raw_title_cache.setObjectName("secondaryBtn")
+        btn_raw_title_cache.clicked.connect(self._clear_raw_title_cache)
+        cache_layout.addWidget(btn_raw_title_cache)
+
+        layout.addWidget(cache_group)
         layout.addStretch()
 
         scroll.setWidget(widget)
         outer_layout = QVBoxLayout(self)
         outer_layout.setContentsMargins(0, 0, 0, 0)
         outer_layout.addWidget(scroll)
+
+    def _confirm_clear(self, label):
+        reply = QMessageBox.question(
+            self,
+            "캐시 지우기",
+            f"{label} 항목을 지우시겠습니까?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No
+        )
+        return reply == QMessageBox.StandardButton.Yes
+
+    def _clear_sqlite_db(self, db_path, label):
+        if not self._confirm_clear(label):
+            return
+        try:
+            if os.path.exists(db_path):
+                with sqlite3.connect(db_path) as conn:
+                    cur = conn.cursor()
+                    cur.execute("SELECT name FROM sqlite_master WHERE type='table'")
+                    for (tname,) in cur.fetchall():
+                        cur.execute(f'DELETE FROM "{tname}"')
+                    conn.commit()
+            QMessageBox.information(self, "완료", f"{label} 항목을 지웠습니다.")
+        except Exception as e:
+            QMessageBox.critical(self, "오류", f"캐시 삭제 실패: {e}")
+
+    def _clear_json_file(self, file_path, label):
+        if not self._confirm_clear(label):
+            return
+        try:
+            if os.path.exists(file_path):
+                os.remove(file_path)
+            QMessageBox.information(self, "완료", f"{label} 항목을 지웠습니다.")
+        except Exception as e:
+            QMessageBox.critical(self, "오류", f"캐시 삭제 실패: {e}")
+
+    def _clear_work_cache(self):
+        self._clear_sqlite_db(sys_config.DB_FILE_WORKED, "작품 데이터 캐시")
+
+    def _clear_trans_cache(self):
+        self._clear_sqlite_db(sys_config.DB_FILE_TRANS, "번역 캐시")
+
+    def _clear_news_cache(self):
+        self._clear_json_file(sys_config.DATA_FILE_AUTHOR_NEWS, "작가 근황 캐시")
+
+    def _clear_qr_cache(self):
+        qr_path = os.path.join("DATA", "qr_cache.json")
+        self._clear_json_file(qr_path, "번역 목록 캐시")
+
+    def _clear_raw_title_cache(self):
+        if not self._confirm_clear("원문 제목 캐시"):
+            return
+        try:
+            data = load_sys_data()
+            items = data.get("list", {})
+            if isinstance(items, dict):
+                for entry in items.values():
+                    if isinstance(entry, dict) and "original_title" in entry:
+                        entry.pop("original_title", None)
+                save_sys_data(data)
+            QMessageBox.information(self, "완료", "원문 제목 캐시 항목을 지웠습니다.")
+        except Exception as e:
+            QMessageBox.critical(self, "오류", f"캐시 삭제 실패: {e}")
 
 
 class InfoTab(QWidget):

@@ -1,20 +1,35 @@
 import re
 from collections import deque
 from datetime import datetime
+from urllib.parse import urlparse
 from PySide6.QtWidgets import QMessageBox
 import down.down as down
 from system.data import open_folder, save_data, load_data, should_open_folder_on_download
 import main.thread_pyqt as thread_pyqt
 from .custom_widgets import ThreadProgressBridge
 
+
+def _get_site_key(url):
+    try:
+        host = urlparse(str(url or "")).netloc.lower()
+    except Exception:
+        host = ""
+    if "syosetu.com" in host:
+        return "syosetu.com"
+    if "kakuyomu.jp" in host:
+        return "kakuyomu.jp"
+    if "syosetu.org" in host:
+        return "syosetu.org"
+    return host or "default"
+
+
 class DownloadManager:
     def __init__(self, window, bottom_bar):
         self.window = window
         self.bottom_bar = bottom_bar
         self.queue = deque()
-        self.current_task = None
-        self.current_thread = None
-        self.progress_bridge = None
+        self.active_tasks = {}
+        self._running_threads = set()
 
     def add_task(self, task):
         row_widget = task.get("row_widget")
@@ -22,18 +37,26 @@ class DownloadManager:
             row_widget.set_download_state("대기", False)
         self.queue.append(task)
         self.update_ui()
-        if self.current_task is None:
-            self.process_next()
+        self.process_next()
 
     def process_next(self):
         if not self.queue:
-            self.current_task = None
-            self.bottom_bar.hide()
+            self.update_ui()
             return
 
-        self.current_task = self.queue.popleft()
-        task = self.current_task
+        remaining = deque()
+        while self.queue:
+            task = self.queue.popleft()
+            site_key = _get_site_key(task.get("site_url", ""))
+            if site_key in self.active_tasks:
+                remaining.append(task)
+                continue
+            self._start_task(site_key, task)
 
+        self.queue = remaining
+        self.update_ui()
+
+    def _start_task(self, site_key, task):
         site_url = task["site_url"]
         start = task["start"]
         end = task["end"]
@@ -45,31 +68,44 @@ class DownloadManager:
         if row_widget:
             row_widget.set_download_state("다운 중...", False)
 
-        self.bottom_bar.set_task_info(title_text, start, end)
-        self.bottom_bar.show()
-        self.update_ui()
+        bridge = ThreadProgressBridge()
+        bridge.progress_updated.connect(lambda text, sk=site_key: self.on_progress(sk, text))
 
-        self.progress_bridge = ThreadProgressBridge()
-        self.progress_bridge.progress_updated.connect(self.on_progress)
-
-        self.current_thread = thread_pyqt.DownloadThread(
-            site_url, start, end, self.progress_bridge, title_text, act_massage, raw_title
+        worker = thread_pyqt.DownloadThread(
+            site_url, start, end, bridge, title_text, act_massage, raw_title
         )
-        self.current_thread.finished_signal.connect(
-            lambda success, err_msg: self.on_finished(success, err_msg, task)
-        )
-        self.current_thread.start()
+        self._running_threads.add(worker)
 
-    def on_progress(self, text):
+        def _cleanup(w=worker):
+            self._running_threads.discard(w)
+            w.deleteLater()
+
+        worker.finished.connect(_cleanup)
+        worker.finished_signal.connect(
+            lambda success, err_msg, sk=site_key, t=task: self.on_finished(sk, success, err_msg, t)
+        )
+
+        self.active_tasks[site_key] = {
+            "task": task,
+            "thread": worker,
+            "bridge": bridge,
+        }
+        self.bottom_bar.add_or_update_task(site_key, title_text, start, end)
+        worker.start()
+
+    def on_progress(self, site_key, text):
         match = re.search(r"(\d+(\.\d+)?)%", text)
         val = int(float(match.group(1))) if match else None
-        self.bottom_bar.update_progress(text, val)
+        self.bottom_bar.update_task_progress(site_key, text, val)
 
-    def on_finished(self, success, err_msg, task):
+    def on_finished(self, site_key, success, err_msg, task):
         start = task["start"]
         end = task["end"]
         title_text = task["title_text"]
         row_widget = task["row_widget"]
+
+        self.active_tasks.pop(site_key, None)
+        self.bottom_bar.remove_task(site_key)
 
         if row_widget:
             row_widget.set_download_state("다운로드", True)
@@ -95,7 +131,6 @@ class DownloadManager:
         else:
             QMessageBox.critical(self.window, "오류", f"[{title_text}] 다운로드 실패:\n{err_msg}")
 
-        self.current_task = None
         self.process_next()
 
     def remove_tasks_by_widget(self, row_widget):
@@ -105,7 +140,7 @@ class DownloadManager:
     def update_ui(self):
         queue_count = len(self.queue)
         self.bottom_bar.update_queue_count(queue_count)
-        if queue_count > 0 or self.current_task is not None:
+        if queue_count > 0 or len(self.active_tasks) > 0:
             self.bottom_bar.show()
         else:
             self.bottom_bar.hide()

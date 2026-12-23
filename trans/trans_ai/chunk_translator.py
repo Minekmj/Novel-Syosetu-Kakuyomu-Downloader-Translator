@@ -185,7 +185,7 @@ async def translate_chunk_safe_async(
                         log_callback(f'{prefix_log} 중지: API 호출 직전 작업 중지')
                     return None, 0, True
 
-                cur_used_key = config.API
+                cur_used_key = config.get_next_api_key()
 
                 system_prompt = _build_chunk_system_prompt(
                     current_chunk, masked_chunk, raw, expected_img_count,

@@ -113,6 +113,7 @@ def collect_all_author_news(
     progress_cb=None,
     item_cb=None,
     cancel_event: threading.Event | None = None,
+    target_work: str | None = None,
 ) -> list[dict]:
     def is_cancelled() -> bool:
         return cancel_event is not None and cancel_event.is_set()
@@ -126,6 +127,9 @@ def collect_all_author_news(
 
     max_pages = get_max_refresh_pages()
 
+    existing_items = cache.get("news_items") if isinstance(cache.get("news_items"), list) else []
+    target_author_key = None
+
     supported_works = []
     for title, entry in novel_list.items():
         if not isinstance(entry, dict):
@@ -134,6 +138,25 @@ def collect_all_author_news(
         site = detect_site(url)
         if site is not None:
             supported_works.append((title, url, site))
+
+    if target_work:
+        target_entry = novel_list.get(target_work)
+        if isinstance(target_entry, dict):
+            target_url = target_entry.get("src", "").strip()
+            cached_target = work_authors.get(target_url)
+            if isinstance(cached_target, dict) and cached_target.get("author_id"):
+                target_author_key = (cached_target.get("site") or detect_site(target_url), str(cached_target["author_id"]))
+                matched_works = []
+                for title, url, site in supported_works:
+                    cinfo = work_authors.get(url)
+                    if isinstance(cinfo, dict) and (site, str(cinfo.get("author_id"))) == target_author_key:
+                        matched_works.append((title, url, site))
+                supported_works = matched_works or [(target_work, target_url, detect_site(target_url))]
+            else:
+                site = detect_site(target_url)
+                supported_works = [(target_work, target_url, site)] if site else []
+        else:
+            supported_works = []
 
     author_groups: dict[tuple[str, str], dict] = {}
     uncached_works = []
@@ -275,7 +298,26 @@ def collect_all_author_news(
         if item_id not in deduped:
             deduped[item_id] = item
 
-    result = list(deduped.values())
+    if target_work:
+        if target_author_key is None and author_groups:
+            target_author_key = next(iter(author_groups.keys()))
+        kept_items = []
+        for old_item in existing_items:
+            old_key = (old_item.get("site", ""), str(old_item.get("author_id", "")))
+            if target_author_key is not None and old_key == target_author_key:
+                continue
+            if target_author_key is None and target_work in (old_item.get("works") or []):
+                continue
+            kept_items.append(old_item)
+        merged_map = {}
+        for it in kept_items:
+            iid = it.get("id") or f"{it.get('site')}:{it.get('url')}"
+            merged_map[iid] = it
+        for iid, it in deduped.items():
+            merged_map[iid] = it
+        result = list(merged_map.values())
+    else:
+        result = list(deduped.values())
     result.sort(key=lambda x: x.get("timestamp", 0.0), reverse=True)
 
     save_news_cache({

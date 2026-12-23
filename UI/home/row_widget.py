@@ -6,7 +6,7 @@ from PySide6.QtWidgets import (
     QLabel, QPushButton, QSizePolicy, QMenu,
     QMessageBox, QApplication
 )
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, Signal, QTimer
 from PySide6.QtGui import QAction
 
 import down.down as down
@@ -14,6 +14,25 @@ from app_state import state
 from system.data import load_data, save_data, open_folder, open_external_url
 import main.thread_pyqt as thread_pyqt
 from .dialogs import EditTitleDialog, EditTitleRawDialog, EditActDialog, DownloadDetailDialog
+
+_ACTIVE_ROW_WORKERS = set()
+
+
+def _track_row_worker(worker, shadowed_finished=False):
+    _ACTIVE_ROW_WORKERS.add(worker)
+
+    def _cleanup(*_args, w=worker):
+        if w.isRunning():
+            QTimer.singleShot(50, lambda ww=w: _cleanup(w=ww))
+            return
+        _ACTIVE_ROW_WORKERS.discard(w)
+        w.deleteLater()
+
+    if shadowed_finished:
+        worker.finished.connect(lambda *_args, w=worker: QTimer.singleShot(50, lambda ww=w: _cleanup(w=ww)))
+    else:
+        worker.finished.connect(_cleanup)
+
 
 class AddressRowWidget(QWidget):
     status_updated = Signal()
@@ -35,6 +54,7 @@ class AddressRowWidget(QWidget):
 
         self.title_raw_text = title_raw_text
         self.is_empty = not site_url
+        self._raw_title_worker = None
 
         if self.is_empty:
             self.title_text = ""
@@ -45,6 +65,11 @@ class AddressRowWidget(QWidget):
                 self.title_text = down.downin.CheckTitle(self.site_url)
             except Exception:
                 self.title_text = "제목을 가져올 수 없습니다"
+            if not self.title_raw_text:
+                try:
+                    self.title_raw_text = str(down.downin.CheckTitle_Raw(self.site_url) or "").strip()
+                except Exception:
+                    self.title_raw_text = ""
 
         self.init_ui()
 
@@ -136,15 +161,41 @@ class AddressRowWidget(QWidget):
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.customContextMenuRequested.connect(self.show_context_menu)
         self.start_async_fetch()
+        if not self.title_raw_text:
+            self.start_raw_title_fetch()
+
+    def start_raw_title_fetch(self):
+        if self.is_empty or self.title_raw_text:
+            return
+        if self._raw_title_worker is not None and self._raw_title_worker.isRunning():
+            return
+        worker = thread_pyqt.FetchRawTitleWorker(self.site_url)
+        self._raw_title_worker = worker
+        _track_row_worker(worker, shadowed_finished=False)
+        worker.title_fetched.connect(self._on_raw_title_fetched)
+        worker.start()
+
+    def _on_raw_title_fetched(self, raw_title):
+        raw_title = str(raw_title or "").strip()
+        if not raw_title:
+            return
+        self.title_raw_text = raw_title
+        data = load_data()
+        if "list" in data and self.title_text in data["list"]:
+            if data["list"][self.title_text].get("original_title") != raw_title:
+                data["list"][self.title_text]["original_title"] = raw_title
+                save_data(data)
 
     def start_async_fetch(self):
         if self.is_empty:
             return
         self.is_loading = True
         self.new_and_now.setText("조회 중...")
-        self.worker = thread_pyqt.FetchNewNumberWorker(self.site_url, True)
-        self.worker.finished.connect(self.update_new_label)
-        self.worker.start()
+        worker = thread_pyqt.FetchNewNumberWorker(self.site_url, True)
+        self.worker = worker
+        _track_row_worker(worker, shadowed_finished=True)
+        worker.finished.connect(self.update_new_label)
+        worker.start()
 
     def update_new_label(self, result_text):
         self.is_loading = False

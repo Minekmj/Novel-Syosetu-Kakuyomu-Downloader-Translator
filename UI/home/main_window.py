@@ -210,7 +210,7 @@ class MainWindow(QMainWindow):
         temp_row = AddressRowWidget(url, main_window=self)
         title_text = temp_row.title_text
 
-        save_novel_entry(title_text, url)
+        save_novel_entry(title_text, url, original_title=temp_row.title_raw_text)
 
         self.main_address_edit.clear()
         self.main_address_edit.setEnabled(True)

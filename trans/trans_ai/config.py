@@ -1,5 +1,6 @@
 import asyncio
 import re
+import threading
 import time
 import weakref
 
@@ -17,6 +18,13 @@ CUSTOM_AI_PROMPT = ''
 MAX_RETRIES = 3
 MAX_SPLIT_DEPTH = 4
 ONE_MAX = False
+MULTI_API_CONCURRENT = False
+START_GLOSSARY_ENABLED = False
+START_GLOSSARY_PRESET = ''
+START_GLOSSARY_PERCENT = 20
+START_GLOSSARY_CHUNK = 5000
+REVIEW_USE_AI = False
+REVIEW_AI_PRESET = ''
 
 USE_ADVANCED_CENSOR = False
 CENSOR_SHUFFLE = True
@@ -29,6 +37,8 @@ _LOOP_LOCKS = weakref.WeakKeyDictionary()
 _cooldown_until = 0.0
 _switches_in_cycle = 0
 _last_switch_time = 0.0
+_rr_lock = threading.Lock()
+_rr_index = 0
 
 ai_route = AiRoute(ai_target=AI_TARGET, api=API)
 
@@ -38,10 +48,21 @@ class ForceStopException(Exception):
 
 
 def _reset_switch_state():
-    global _cooldown_until, _switches_in_cycle, _last_switch_time
+    global _cooldown_until, _switches_in_cycle, _last_switch_time, _rr_index
     _cooldown_until = 0.0
     _switches_in_cycle = 0
     _last_switch_time = 0.0
+    _rr_index = 0
+
+
+def get_next_api_key():
+    global _rr_index
+    if MULTI_API_CONCURRENT and len(set(API_KEYS)) > 1:
+        with _rr_lock:
+            key = API_KEYS[_rr_index % len(API_KEYS)]
+            _rr_index = (_rr_index + 1) % len(API_KEYS)
+            return key
+    return API
 
 
 def set_cooldown(seconds: float):
@@ -212,7 +233,7 @@ def switch_to_next_api_key():
 
 
 def rest():
-    global API, API_KEYS, API_INDEX, MAX_RETRIES, MAX_SPLIT_DEPTH, ONE_MAX
+    global API, API_KEYS, API_INDEX, MAX_RETRIES, MAX_SPLIT_DEPTH, ONE_MAX, MULTI_API_CONCURRENT, START_GLOSSARY_ENABLED, START_GLOSSARY_PRESET, START_GLOSSARY_PERCENT, START_GLOSSARY_CHUNK, REVIEW_USE_AI, REVIEW_AI_PRESET
     data = load_data()
     try:
         MAX_RETRIES = max(1, min(20, int(data.get('MAX_RETRIES', 3))))
@@ -223,6 +244,19 @@ def rest():
     except (ValueError, TypeError):
         MAX_SPLIT_DEPTH = 4
     ONE_MAX = bool(data.get('ONE_MAX', False))
+    MULTI_API_CONCURRENT = bool(data.get('MULTI_API_CONCURRENT', False))
+    START_GLOSSARY_ENABLED = bool(data.get('START_GLOSSARY_ENABLED', False))
+    START_GLOSSARY_PRESET = str(data.get('START_GLOSSARY_PRESET', '') or '').strip()
+    try:
+        START_GLOSSARY_PERCENT = max(10, min(100, int(data.get('START_GLOSSARY_PERCENT', 20))))
+    except (ValueError, TypeError):
+        START_GLOSSARY_PERCENT = 20
+    try:
+        START_GLOSSARY_CHUNK = max(1000, int(data.get('START_GLOSSARY_CHUNK', 5000)))
+    except (ValueError, TypeError):
+        START_GLOSSARY_CHUNK = 5000
+    REVIEW_USE_AI = bool(data.get('REVIEW_USE_AI', False))
+    REVIEW_AI_PRESET = str(data.get('REVIEW_AI_PRESET', '') or '').strip()
     raw_keys = data.get('api_keys', [])
     if isinstance(raw_keys, list):
         API_KEYS = [str(k).strip() for k in raw_keys if str(k).strip()]

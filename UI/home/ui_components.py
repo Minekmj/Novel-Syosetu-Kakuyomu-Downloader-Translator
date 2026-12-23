@@ -1,6 +1,6 @@
 from system.BasicUi import ToggleSwitch
 from PySide6.QtWidgets import (
-    QWidget, QFrame, QHBoxLayout,
+    QWidget, QFrame, QHBoxLayout, QVBoxLayout,
     QLineEdit, QPushButton, QLabel, QComboBox,
     QCheckBox, QProgressBar, QSizePolicy
 )
@@ -172,46 +172,92 @@ class DownloadBottomBar(QFrame):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName("CardFrame_ui")
+        self._task_rows = {}
 
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(16, 10, 16, 10)
-        layout.setSpacing(12)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(16, 8, 16, 8)
+        outer.setSpacing(6)
 
-        self.title_lbl = MarqueeLabel("작품...")
-        self.title_lbl.setObjectName("title_lbl")
-        self.title_lbl.setMinimumWidth(150)
-        self.title_lbl.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        self.tasks_layout = QVBoxLayout()
+        self.tasks_layout.setContentsMargins(0, 0, 0, 0)
+        self.tasks_layout.setSpacing(6)
+        outer.addLayout(self.tasks_layout)
 
-        self.progress_bar = QProgressBar()
-        self.progress_bar.setFixedHeight(12)
-        self.progress_bar.setTextVisible(False)
-        self.progress_bar.setRange(0, 100)
-        self.progress_bar.setValue(0)
-
-        self.progress_lbl = QLabel("0.0%")
-        self.progress_lbl.setObjectName("prograss")
-        self.progress_lbl.setFixedWidth(65)
-        self.progress_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        footer = QHBoxLayout()
+        footer.setContentsMargins(0, 0, 0, 0)
+        footer.addStretch()
 
         self.queue_lbl = QLabel("대기: 0건")
         self.queue_lbl.setObjectName("lbl_original_title")
-        self.queue_lbl.setFixedWidth(75)
         self.queue_lbl.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        footer.addWidget(self.queue_lbl)
+        outer.addLayout(footer)
 
-        layout.addWidget(self.title_lbl, 2)
-        layout.addWidget(self.progress_bar, 3)
-        layout.addWidget(self.progress_lbl)
-        layout.addWidget(self.queue_lbl)
+    def _create_task_row(self, site_key):
+        row_widget = QWidget(self)
+        row_widget.setObjectName("noback")
+        layout = QHBoxLayout(row_widget)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(12)
+
+        title_lbl = MarqueeLabel("작품...")
+        title_lbl.setObjectName("title_lbl")
+        title_lbl.setMinimumWidth(140)
+        title_lbl.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+
+        progress_bar = QProgressBar()
+        progress_bar.setFixedHeight(12)
+        progress_bar.setTextVisible(False)
+        progress_bar.setRange(0, 100)
+        progress_bar.setValue(0)
+
+        progress_lbl = QLabel("0.0%")
+        progress_lbl.setObjectName("prograss")
+        progress_lbl.setFixedWidth(65)
+        progress_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        layout.addWidget(title_lbl, 2)
+        layout.addWidget(progress_bar, 3)
+        layout.addWidget(progress_lbl)
+
+        self.tasks_layout.addWidget(row_widget)
+        return {
+            "widget": row_widget,
+            "title_lbl": title_lbl,
+            "progress_bar": progress_bar,
+            "progress_lbl": progress_lbl,
+        }
+
+    def add_or_update_task(self, site_key, title_text, start, end):
+        entry = self._task_rows.get(site_key)
+        if entry is None:
+            entry = self._create_task_row(site_key)
+            self._task_rows[site_key] = entry
+        entry["title_lbl"].setText(f"{title_text} {start}~{end}화")
+        entry["progress_lbl"].setText("0.0%")
+        entry["progress_bar"].setValue(0)
+
+    def update_task_progress(self, site_key, text, val=None):
+        entry = self._task_rows.get(site_key)
+        if entry is None:
+            return
+        entry["progress_lbl"].setText(text)
+        if val is not None:
+            entry["progress_bar"].setValue(val)
+
+    def remove_task(self, site_key):
+        entry = self._task_rows.pop(site_key, None)
+        if entry is not None:
+            self.tasks_layout.removeWidget(entry["widget"])
+            entry["widget"].deleteLater()
 
     def set_task_info(self, title_text, start, end):
-        self.title_lbl.setText(f"{title_text} ({start}~{end}화)")
-        self.progress_lbl.setText("0.0%")
-        self.progress_bar.setValue(0)
+        self.add_or_update_task("default", title_text, start, end)
 
     def update_progress(self, text, val=None):
-        self.progress_lbl.setText(text)
-        if val is not None:
-            self.progress_bar.setValue(val)
+        if self._task_rows:
+            first_key = next(iter(self._task_rows))
+            self.update_task_progress(first_key, text, val)
 
     def update_queue_count(self, count):
         self.queue_lbl.setText(f"대기: {count}건")
